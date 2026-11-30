@@ -248,8 +248,6 @@ importers:
 
   packages/biome-config: {}
 
-  packages/shared: {}
-
 packages:
 
   '@angular-devkit/core@22.2.7':
