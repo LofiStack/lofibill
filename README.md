@@ -22,10 +22,10 @@ A billing and subscription platform, built as a pnpm monorepo.
 ```bash
 pnpm install
 pnpm api docker:up   # Postgres on :5432, Redis on :6379
-pnpm api dev         # API on http://localhost:3000
+pnpm api dev         # API on http://localhost:5000
 ```
 
-Swagger UI is served at <http://localhost:3000/docs>.
+Swagger UI is served at <http://localhost:5000/docs>.
 
 Kill Bill (billing engine) and Kaui are optional:
 
