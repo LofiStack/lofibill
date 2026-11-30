@@ -1,0 +1,17 @@
+**/**/node_modules
+**/**/dist
+**/**/build
+**/**/.next
+**/**/public
+**/**/generated/prisma
+
+*.lock
+*.log
+
+.gitignore
+.npmignore
+.prettierignore
+.eslintignore
+
+.agents
+.claude

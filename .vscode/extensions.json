@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "biomejs.biome", // biome for linting and formatting
+    "esbenp.prettier-vscode", // prettier for formatting markdown
+    "bradlc.vscode-tailwindcss" // tailwindcss autocomplete and intellisense
+  ],
+  "unwantedRecommendations": []
+}
