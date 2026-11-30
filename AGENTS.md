@@ -1,0 +1,48 @@
+# AGENTS.md
+
+pnpm monorepo (`pnpm@12`, Node >= 20). All code is ESM TypeScript.
+
+Conventions for commits, TypeScript, API design, testing and security are in `docs/engineering/` (start with its `README.md`). Follow them for any change.
+
+## Layout
+
+- `apps/api`: NestJS 12 API (Vitest). Has its own `AGENTS.md` with NestJS-specific guidance; read it before working there.
+- `packages/contract` (`@lofibill/contract`): shared Zod schemas and inferred types. Built with `tsc` to `dist/`, and consumers import the built output, so run `pnpm -F @lofibill/contract build` after changing it. Not yet imported by the API.
+- `packages/typescript-config`, `packages/biome-config`: shared tsconfig bases and Biome base config. Packages extend them by name (`@lofibill/typescript-config/base.json`, `@lofibill/biome-config/base`).
+- `zod` is pinned once in the `catalog:` of `pnpm-workspace.yaml`; packages declare `"zod": "catalog:"`. Do the same for any new shared dependency.
+
+## Commands
+
+Run from the repo root.
+
+```bash
+pnpm lint            # biome check . (whole repo)
+pnpm lint:fix        # biome check --write .
+pnpm format          # biome format + prettier for *.md/*.mdx
+pnpm typecheck       # pnpm -r typecheck (only packages that define it)
+pnpm build           # pnpm -r build
+pnpm test            # pnpm -r test
+
+pnpm api <script>    # shortcut for `pnpm -F api <script>`
+pnpm api dev         # nest start --watch
+pnpm api test src/app.controller.spec.ts   # one test file
+pnpm api test -t "root"                    # tests by name
+pnpm api test:e2e
+pnpm api docker:up   # compose stack: postgres :5432, redis :6379 (waits for healthy)
+```
+
+The Kill Bill services in `apps/api/compose.yml` are opt-in: `docker compose -f apps/api/compose.yml --profile killbill up -d --wait`.
+
+## Tooling conventions
+
+- Biome does linting and formatting for everything except Markdown, which uses Prettier. The only Biome config is the root `biome.json` plus `apps/api/biome.json` (`root: false`, extends the shared base and turns `useImportType` off). Don't add per-package Biome configs unless a package needs overrides.
+- The pre-commit hook (husky, then lint-staged) runs `biome check --write` on staged code/JSON/CSS and `prettier --write` on staged Markdown. Fix lint errors instead of bypassing the hook.
+- If Biome fails to resolve its config, editors silently ignore your overrides and apply defaults (this once caused unwanted `import type` rewrites). Run `pnpm lint` to see the real error.
+- Never `import type` a class that NestJS injects: the constructor type is needed at runtime for dependency injection.
+
+## API specifics
+
+- `src/main.ts` installs a global `StandardSchemaValidationPipe` and calls `setupSwagger` from `src/swagger.ts`. Swagger UI is at `/docs`, the JSON at `/docs-json`.
+- Validate input with Zod via `@Body({ schema })`, `@Query({ schema })` and `@Param(name, { schema })`. `@nestjs/swagger` converts Zod 4 schemas on its own (no `zod-openapi` needed).
+- A Zod schema only appears under "Schemas" in Swagger if it has `.meta({ id: "Name" })`; otherwise it is inlined. Document responses with `@ApiOkResponse({ standardSchema })`, which also produces `$ref`s.
+- `@Post()` returns 201 by default; add `@HttpCode(200)` for POST routes that don't create anything.
