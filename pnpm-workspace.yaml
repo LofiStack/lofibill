@@ -1,3 +1,9 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+allowBuilds:
+  "@scarf/scarf": false
+
+catalog:
+  zod: ^4.6.7
