@@ -7,6 +7,7 @@ A billing and subscription platform, built as a pnpm monorepo.
 | Path                         | Description                                     |
 | ---------------------------- | ----------------------------------------------- |
 | `apps/api`                   | NestJS API with Swagger docs and Zod validation |
+| `apps/web`                   | Next.js web app (App Router, Tailwind)          |
 | `packages/contract`          | Shared Zod schemas and types                    |
 | `packages/sdk`               | Typed TypeScript client for the API             |
 | `packages/typescript-config` | Shared `tsconfig` bases                         |
@@ -26,7 +27,7 @@ pnpm api docker:up   # Postgres on :5432, Redis on :6379
 pnpm api dev         # API on http://localhost:5000
 ```
 
-Swagger UI is served at <http://localhost:5000/docs>.
+Swagger UI is served at <http://localhost:5000/docs>. The web app runs on <http://localhost:3000> (`pnpm -F web dev`, or `pnpm dev` for everything); that origin is already in the API's `CORS_ORIGINS`.
 
 Kill Bill (billing engine) and Kaui are optional:
 

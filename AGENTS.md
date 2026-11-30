@@ -7,6 +7,7 @@ Conventions for commits, TypeScript, API design, testing and security are in `do
 ## Layout
 
 - `apps/api`: NestJS 12 API (Vitest). Has its own `AGENTS.md` with NestJS-specific guidance; read it before working there.
+- `apps/web`: Next.js 16 web app (App Router, Tailwind 4) on :3000. Has its own `AGENTS.md`; read it before working there. Talks to the API with cookie sessions, so the API's `CORS_ORIGINS` must list its origin. Not yet using `@lofibill/sdk`.
 - `packages/contract` (`@lofibill/contract`): shared Zod schemas and inferred types. Built with `tsc` to `dist/`, and consumers import the built output, so run `pnpm -F @lofibill/contract build` after changing it. Not yet imported by the API.
 - `packages/sdk` (`@lofibill/sdk`): typed `fetch` client for the API, built on the contract schemas. Built with `tsc` to `dist/`; tests use Vitest with a fake `fetch`. Only `health.get()` exists so far, and the API has no `/health` route yet.
 - `packages/typescript-config`, `packages/biome-config`: shared tsconfig bases and Biome base config. Packages extend them by name (`@lofibill/typescript-config/base.json`, `@lofibill/biome-config/base`).
