@@ -5,7 +5,7 @@ import { buildPinoOptions } from "./pino-options.js";
 const options = (overrides = {}) =>
   buildPinoOptions({
     NODE_ENV: "production",
-    LOG_LEVEL: "log",
+    LOG_LEVEL: "info",
     genId: () => "generated",
     ...overrides,
   });
@@ -20,9 +20,8 @@ function reqId(header?: string) {
 }
 
 describe("buildPinoOptions", () => {
-  it("maps Nest levels to pino levels", () => {
-    expect(options({ LOG_LEVEL: "log" }).level).toBe("info");
-    expect(options({ LOG_LEVEL: "verbose" }).level).toBe("trace");
+  it("uses LOG_LEVEL as the pino level", () => {
+    expect(options({ LOG_LEVEL: "info" }).level).toBe("info");
     expect(options({ LOG_LEVEL: "warn" }).level).toBe("warn");
   });
 

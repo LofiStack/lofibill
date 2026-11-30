@@ -1,9 +1,46 @@
 import { z } from "zod";
 
+/** Comma-separated browser origins. Each must be an exact origin: `https://app.example.com`. */
+const originListSchema = z
+  .string()
+  .default("")
+  .transform((value, ctx) => {
+    const origins: string[] = [];
+    for (const entry of value.split(",")) {
+      const raw = entry.trim();
+      if (!raw) continue;
+      // A wildcard, a path or a trailing slash never matches a browser's Origin header, so reject it
+      // at startup instead of silently blocking every request.
+      const origin = URL.canParse(raw) ? new URL(raw).origin : undefined;
+      if (origin !== raw || !/^https?:\/\//.test(raw)) {
+        ctx.issues.push({
+          code: "custom",
+          message: `"${raw}" is not an exact http(s) origin (no wildcard, path or trailing slash)`,
+          input: value,
+        });
+        continue;
+      }
+      origins.push(raw);
+    }
+    return origins;
+  });
+
+/** Express `trust proxy`: `false`, a hop count (`1`), or a name/subnet list (`loopback`, `10.0.0.0/8`). */
+const trustProxySchema = z
+  .string()
+  .default("false")
+  .transform((value): boolean | number | string => {
+    if (value === "false") return false;
+    if (value === "true") return true;
+    return /^\d+$/.test(value) ? Number(value) : value;
+  });
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(5000),
-  LOG_LEVEL: z.enum(["verbose", "debug", "log", "warn", "error", "fatal"]).default("log"),
+  LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
+  CORS_ORIGINS: originListSchema,
+  TRUST_PROXY: trustProxySchema,
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 });

@@ -17,3 +17,36 @@ describe("envSchema", () => {
     expect(envSchema.safeParse({ ...valid, PORT: "abc" }).success).toBe(false);
   });
 });
+
+describe("envSchema CORS_ORIGINS", () => {
+  it("defaults to no origins and parses a comma-separated list", () => {
+    expect(envSchema.parse(valid).CORS_ORIGINS).toEqual([]);
+    const list = " https://a.example.com , http://localhost:5173 ,";
+    expect(envSchema.parse({ ...valid, CORS_ORIGINS: list }).CORS_ORIGINS).toEqual([
+      "https://a.example.com",
+      "http://localhost:5173",
+    ]);
+  });
+
+  it.each([
+    "*",
+    "https://a.example.com/",
+    "https://a.example.com/path",
+    "example.com",
+    "ftp://a.com",
+  ])("rejects %s", (origin) => {
+    expect(envSchema.safeParse({ ...valid, CORS_ORIGINS: origin }).success).toBe(false);
+  });
+});
+
+describe("envSchema TRUST_PROXY", () => {
+  it.each([
+    [undefined, false],
+    ["false", false],
+    ["true", true],
+    ["1", 1],
+    ["loopback", "loopback"],
+  ])("parses %s", (input, expected) => {
+    expect(envSchema.parse({ ...valid, TRUST_PROXY: input }).TRUST_PROXY).toBe(expected);
+  });
+});

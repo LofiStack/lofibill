@@ -1,11 +1,12 @@
 import { Logger } from "nestjs-pino";
 
-import { StandardSchemaValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { AppModule } from "./app.module.js";
 import type { Env } from "./config/env.schema.js";
+import { configureApp } from "./configure-app.js";
 import { createCrash, installCrashHandlers } from "./logger/crash.js";
 import { setupSwagger } from "./swagger.js";
 
@@ -14,7 +15,7 @@ installCrashHandlers(crash);
 
 async function bootstrap() {
   // abortOnError: false makes a failed startup throw, so it is logged below instead of printed raw.
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     abortOnError: false,
     logger: false,
@@ -23,7 +24,7 @@ async function bootstrap() {
   app.useLogger(app.get(Logger)); // flushes the buffered startup logs through pino
   app.enableShutdownHooks(); // SIGTERM/SIGINT run onModuleDestroy etc. and close the server cleanly
 
-  app.useGlobalPipes(new StandardSchemaValidationPipe());
+  configureApp(app);
   setupSwagger(app);
 
   const config = app.get<ConfigService<Env, true>>(ConfigService);

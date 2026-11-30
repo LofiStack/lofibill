@@ -1,19 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Options } from "pino-http";
 
 import type { Env } from "../config/env.schema.js";
 
 const MAX_REQUEST_ID_LENGTH = 128;
-
-// Nest's "log" level is pino's "info"; "verbose" is "trace".
-const PINO_LEVELS: Record<Env["LOG_LEVEL"], string> = {
-  verbose: "trace",
-  debug: "debug",
-  log: "info",
-  warn: "warn",
-  error: "error",
-  fatal: "fatal",
-};
 
 // Paths are relative to the serialized log line. Never log credentials or card data.
 export const REDACTED_PATHS = [
@@ -24,14 +15,14 @@ export const REDACTED_PATHS = [
 ];
 
 interface Params extends Pick<Env, "NODE_ENV" | "LOG_LEVEL"> {
-  genId: () => string;
+  genId?: () => string;
 }
 
 /** JSON lines on stdout in production (the platform collects them); pretty output elsewhere. */
-export function buildPinoOptions({ NODE_ENV, LOG_LEVEL, genId }: Params): Options {
+export function buildPinoOptions({ NODE_ENV, LOG_LEVEL, genId = randomUUID }: Params): Options {
   const isProduction = NODE_ENV === "production";
   return {
-    level: PINO_LEVELS[LOG_LEVEL],
+    level: LOG_LEVEL,
     redact: { paths: REDACTED_PATHS, censor: "[Redacted]" },
     // Reuse the caller's id so a request can be followed across services; cap it so it can't flood logs.
     genReqId: (req: IncomingMessage, res: ServerResponse) => {
