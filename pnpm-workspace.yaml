@@ -7,3 +7,4 @@ allowBuilds:
 
 catalog:
   zod: ^4.6.7
+  vitest: ^4.1.2

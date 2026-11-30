@@ -1,0 +1,22 @@
+/** The API answered with a non-2xx status. `body` is the parsed JSON error body, if there was one. */
+export class LofibillApiError extends Error {
+  override readonly name = "LofibillApiError";
+
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+    /** The `x-request-id` of the failed request: quote it when reporting a problem. */
+    readonly requestId?: string
+  ) {
+    super(errorMessage(status, body));
+  }
+}
+
+function errorMessage(status: number, body: unknown): string {
+  if (typeof body === "object" && body !== null && "message" in body) {
+    const { message } = body;
+    if (typeof message === "string") return `${status}: ${message}`;
+    if (Array.isArray(message)) return `${status}: ${message.join(", ")}`;
+  }
+  return `Request failed with status ${status}`;
+}

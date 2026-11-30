@@ -1,0 +1,32 @@
+{
+  "name": "@lofibill/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write ."
+  },
+  "dependencies": {
+    "@lofibill/contract": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@lofibill/typescript-config": "workspace:*",
+    "vitest": "catalog:"
+  }
+}

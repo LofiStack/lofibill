@@ -8,6 +8,7 @@ A billing and subscription platform, built as a pnpm monorepo.
 | ---------------------------- | ----------------------------------------------- |
 | `apps/api`                   | NestJS API with Swagger docs and Zod validation |
 | `packages/contract`          | Shared Zod schemas and types                    |
+| `packages/sdk`               | Typed TypeScript client for the API             |
 | `packages/typescript-config` | Shared `tsconfig` bases                         |
 | `packages/biome-config`      | Shared Biome lint and format config             |
 
