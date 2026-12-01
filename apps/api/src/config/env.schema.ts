@@ -35,6 +35,13 @@ const trustProxySchema = z
     return /^\d+$/.test(value) ? Number(value) : value;
   });
 
+/** Used by `db:seed` when the `SEED_SUPERADMIN_*` variables are unset. Local development only. */
+export const DEFAULT_SEED_SUPERADMIN = {
+  name: "Super Admin",
+  email: "superadmin@lofibill.local",
+  password: "ChangeMe123!",
+} as const;
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(5000),
@@ -43,6 +50,13 @@ export const envSchema = z.object({
   TRUST_PROXY: trustProxySchema,
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  SEED_SUPERADMIN_NAME: z.string().trim().min(1).default(DEFAULT_SEED_SUPERADMIN.name),
+  // Emails are stored lowercase (the user table has a CHECK), so normalise here.
+  SEED_SUPERADMIN_EMAIL: z
+    .email()
+    .transform((email) => email.toLowerCase())
+    .default(DEFAULT_SEED_SUPERADMIN.email),
+  SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
 });
 
 export type Env = z.infer<typeof envSchema>;

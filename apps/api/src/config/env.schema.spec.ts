@@ -50,3 +50,34 @@ describe("envSchema TRUST_PROXY", () => {
     expect(envSchema.parse({ ...valid, TRUST_PROXY: input }).TRUST_PROXY).toBe(expected);
   });
 });
+
+describe("envSchema SEED_SUPERADMIN_*", () => {
+  it("falls back to the development defaults", () => {
+    expect(envSchema.parse(valid)).toMatchObject({
+      SEED_SUPERADMIN_NAME: "Super Admin",
+      SEED_SUPERADMIN_EMAIL: "superadmin@lofibill.local",
+      SEED_SUPERADMIN_PASSWORD: "ChangeMe123!",
+    });
+  });
+
+  it("takes the values from the environment and lowercases the email", () => {
+    const parsed = envSchema.parse({
+      ...valid,
+      SEED_SUPERADMIN_NAME: "Root",
+      SEED_SUPERADMIN_EMAIL: "Root@Example.COM",
+      SEED_SUPERADMIN_PASSWORD: "a-much-better-password",
+    });
+    expect(parsed).toMatchObject({
+      SEED_SUPERADMIN_NAME: "Root",
+      SEED_SUPERADMIN_EMAIL: "root@example.com",
+      SEED_SUPERADMIN_PASSWORD: "a-much-better-password",
+    });
+  });
+
+  it("rejects an invalid email and a short password", () => {
+    expect(envSchema.safeParse({ ...valid, SEED_SUPERADMIN_EMAIL: "nope" }).success).toBe(false);
+    expect(envSchema.safeParse({ ...valid, SEED_SUPERADMIN_PASSWORD: "short" }).success).toBe(
+      false
+    );
+  });
+});

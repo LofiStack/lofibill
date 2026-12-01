@@ -17,6 +17,7 @@
     "format": "biome format --write .",
     "db:migrate": "node dist/database/migrate.js up",
     "db:rollback": "node dist/database/migrate.js down",
+    "db:seed": "node dist/database/seed/seed.js",
     "docker:up": "docker compose up -d --wait",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
@@ -27,6 +28,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
   },
   "dependencies": {
+    "@nestjs/authentication": "^0.1.8",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",

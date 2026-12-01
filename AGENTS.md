@@ -31,6 +31,8 @@ pnpm api test src/app.controller.spec.ts   # one test file
 pnpm api test -t "root"                    # tests by name
 pnpm api test:e2e
 pnpm api docker:up   # compose stack: postgres :5432, redis :6379 (waits for healthy)
+pnpm api build && pnpm api db:migrate   # apply migrations (db:rollback reverts the last one)
+pnpm api db:seed     # create the SuperAdmin from SEED_SUPERADMIN_* (needs a build; refuses the default password in production)
 ```
 
 The Kill Bill services in `apps/api/compose.yml` are opt-in: `docker compose -f apps/api/compose.yml --profile killbill up -d --wait`.

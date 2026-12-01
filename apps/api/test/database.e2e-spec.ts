@@ -3,6 +3,7 @@ import { setTimeout } from "node:timers/promises";
 import type { Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 
+import { PasswordHasher } from "@nestjs/authentication";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
 
@@ -11,6 +12,7 @@ import { DatabaseModule } from "../src/database/database.module.js";
 import { DatabaseService } from "../src/database/database.service.js";
 import type { Database } from "../src/database/database.types.js";
 import { migrationProvider } from "../src/database/migrations/index.js";
+import { seedSuperAdmin } from "../src/database/seed/seed-superadmin.js";
 
 describe("user table (e2e, needs `pnpm api docker:up`)", () => {
   let moduleRef: TestingModule;
@@ -130,5 +132,69 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       })
       .execute();
     await expect(badInsert).rejects.toThrow(/user_role_check/);
+  });
+
+  describe("seedSuperAdmin", () => {
+    // Runs in a transaction that is always rolled back, so it never touches real users.
+    const inRolledBackTransaction = async (fn: (trx: Kysely<Database>) => Promise<void>) => {
+      const rollback = new Error("rollback");
+      await expect(
+        service.withTransaction(async (trx) => {
+          await trx.deleteFrom("user").where("role", "=", "SuperAdmin").execute();
+          await fn(trx);
+          throw rollback;
+        })
+      ).rejects.toBe(rollback);
+    };
+
+    it("creates a verified SuperAdmin with a hashed password", async () => {
+      const hasher = new PasswordHasher({ logN: 10 });
+      const email = `${randomUUID()}@example.com`;
+
+      await inRolledBackTransaction(async (trx) => {
+        const passwordHash = await hasher.hash("correct horse battery");
+        expect(await seedSuperAdmin(trx, { name: "Root", email, passwordHash })).toBe("created");
+
+        const user = await trx
+          .selectFrom("user")
+          .selectAll()
+          .where("email", "=", email)
+          .executeTakeFirstOrThrow();
+        expect(user).toMatchObject({
+          name: "Root",
+          role: "SuperAdmin",
+          status: "Active",
+          emailVerified: true,
+        });
+        expect(user.password).not.toContain("correct horse");
+        expect(await hasher.verify("correct horse battery", user.password)).toBe(true);
+      });
+    });
+
+    it("does nothing when a SuperAdmin already exists, leaving it untouched", async () => {
+      await inRolledBackTransaction(async (trx) => {
+        const first = {
+          name: "Root",
+          email: `${randomUUID()}@example.com`,
+          passwordHash: "hash-1",
+        };
+        const second = {
+          name: "Other",
+          email: `${randomUUID()}@example.com`,
+          passwordHash: "hash-2",
+        };
+
+        expect(await seedSuperAdmin(trx, first)).toBe("created");
+        expect(await seedSuperAdmin(trx, second)).toBe("exists");
+
+        const admins = await trx
+          .selectFrom("user")
+          .selectAll()
+          .where("role", "=", "SuperAdmin")
+          .execute();
+        expect(admins).toHaveLength(1);
+        expect(admins[0]).toMatchObject({ email: first.email, password: "hash-1" });
+      });
+    });
   });
 });
