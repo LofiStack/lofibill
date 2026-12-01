@@ -8,15 +8,5 @@ export function setupSwagger(app: INestApplication) {
     .setVersion("1.0")
     .build();
 
-  SwaggerModule.setup("docs", app, () => {
-    const document = SwaggerModule.createDocument(app, config);
-    // setup() serves the document outside Nest's router, so add its own route.
-    document.paths["/docs-json"] = {
-      get: {
-        summary: "This OpenAPI document",
-        responses: { "200": { description: "The OpenAPI document" } },
-      },
-    };
-    return document;
-  });
+  SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, config));
 }
