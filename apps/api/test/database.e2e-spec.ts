@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
+import type { Kysely } from "kysely";
+import { Migrator } from "kysely/migration";
+
+import type { TestingModule } from "@nestjs/testing";
+import { Test } from "@nestjs/testing";
+
+import { AppConfigModule } from "../src/config/config.module.js";
+import { DatabaseModule } from "../src/database/database.module.js";
+import { DatabaseService } from "../src/database/database.service.js";
+import type { Database } from "../src/database/database.types.js";
+import { migrationProvider } from "../src/database/migrations/index.js";
+
+describe("user table (e2e, needs `pnpm api docker:up`)", () => {
+  let moduleRef: TestingModule;
+  let service: DatabaseService;
+  let db: Kysely<Database>;
+  const createdIds: string[] = [];
+
+  const insertUser = async (
+    overrides: { email?: string; role?: "SuperAdmin" | "Admin" | "Viewer" } = {}
+  ) => {
+    const user = await db
+      .insertInto("user")
+      .values({
+        name: "Test User",
+        email: `${randomUUID()}@example.com`,
+        password: "hash",
+        ...overrides,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    createdIds.push(user.id);
+    return user;
+  };
+
+  beforeAll(async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [AppConfigModule, DatabaseModule],
+    }).compile();
+    service = moduleRef.get(DatabaseService);
+    db = service.kysely;
+
+    const { error } = await new Migrator({ db, provider: migrationProvider }).migrateToLatest();
+    if (error) throw error;
+  });
+
+  afterAll(async () => {
+    if (createdIds.length > 0) await db.deleteFrom("user").where("id", "in", createdIds).execute();
+    await moduleRef.close();
+  });
+
+  it("fills in the defaults and returns camelCase columns", async () => {
+    const user = await insertUser();
+
+    expect(user.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(user).toMatchObject({ role: "Viewer", status: "Active", emailVerified: false });
+    expect(user.createdAt).toBeInstanceOf(Date);
+    expect(user.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it("rejects a duplicate email", async () => {
+    const { email } = await insertUser();
+    await expect(insertUser({ email })).rejects.toThrow(/duplicate key/);
+  });
+
+  it("rejects an email that isn't lowercase", async () => {
+    await expect(insertUser({ email: `${randomUUID()}@Example.COM` })).rejects.toThrow(
+      /user_email_lowercase_check/
+    );
+  });
+
+  it("bumps updatedAt on update and leaves createdAt alone", async () => {
+    const user = await insertUser();
+    await setTimeout(20);
+
+    const updated = await db
+      .updateTable("user")
+      .set({ name: "Renamed" })
+      .where("id", "=", user.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    expect(updated.updatedAt.getTime()).toBeGreaterThan(user.updatedAt.getTime());
+    expect(updated.createdAt).toEqual(user.createdAt);
+  });
+
+  describe("withTransaction", () => {
+    const emailOf = () => `${randomUUID()}@example.com`;
+    const countByEmail = async (email: string) =>
+      (await db.selectFrom("user").select("id").where("email", "=", email).execute()).length;
+
+    it("commits when the callback resolves", async () => {
+      const email = emailOf();
+      const user = await service.withTransaction((trx) =>
+        trx
+          .insertInto("user")
+          .values({ name: "Tx", email, password: "hash" })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      );
+      createdIds.push(user.id);
+
+      expect(await countByEmail(email)).toBe(1);
+    });
+
+    it("rolls back everything when the callback throws", async () => {
+      const email = emailOf();
+      await expect(
+        service.withTransaction(async (trx) => {
+          await trx.insertInto("user").values({ name: "Tx", email, password: "hash" }).execute();
+          throw new Error("abort");
+        })
+      ).rejects.toThrow("abort");
+
+      expect(await countByEmail(email)).toBe(0);
+    });
+  });
+
+  it("rejects a role outside the allowed values", async () => {
+    // Kysely's types block this at compile time, so go around them to prove the database does too.
+    const badInsert = db
+      .insertInto("user")
+      .values({
+        name: "x",
+        email: `${randomUUID()}@example.com`,
+        password: "hash",
+        role: "Owner" as "Admin",
+      })
+      .execute();
+    await expect(badInsert).rejects.toThrow(/user_role_check/);
+  });
+});
