@@ -53,13 +53,13 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
     await moduleRef.close();
   });
 
-  it("fills in the defaults and returns camelCase columns", async () => {
+  it("fills in the defaults and returns snake_case columns", async () => {
     const user = await insertUser();
 
     expect(user.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(user).toMatchObject({ role: "Viewer", status: "Active", emailVerified: false });
-    expect(user.createdAt).toBeInstanceOf(Date);
-    expect(user.updatedAt).toBeInstanceOf(Date);
+    expect(user).toMatchObject({ role: "Viewer", status: "Active", email_verified: false });
+    expect(user.created_at).toBeInstanceOf(Date);
+    expect(user.updated_at).toBeInstanceOf(Date);
   });
 
   it("rejects a duplicate email", async () => {
@@ -73,7 +73,7 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
     );
   });
 
-  it("bumps updatedAt on update and leaves createdAt alone", async () => {
+  it("bumps updated_at on update and leaves created_at alone", async () => {
     const user = await insertUser();
     await setTimeout(20);
 
@@ -84,8 +84,8 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    expect(updated.updatedAt.getTime()).toBeGreaterThan(user.updatedAt.getTime());
-    expect(updated.createdAt).toEqual(user.createdAt);
+    expect(updated.updated_at.getTime()).toBeGreaterThan(user.updated_at.getTime());
+    expect(updated.created_at).toEqual(user.created_at);
   });
 
   describe("withTransaction", () => {
@@ -164,7 +164,7 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
           name: "Root",
           role: "SuperAdmin",
           status: "Active",
-          emailVerified: true,
+          email_verified: true,
         });
         expect(user.password).not.toContain("correct horse");
         expect(await hasher.verify("correct horse battery", user.password)).toBe(true);

@@ -7,8 +7,9 @@ export const USER_STATUSES = ["Active", "Suspended"] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
- * Describes the `user` table to Kysely. Columns are camelCase here and snake_case in Postgres
- * (`CamelCasePlugin`). Use `User`, `NewUser` and `UserUpdate` below, never this interface directly.
+ * Describes the `user` table to Kysely. Field names are snake_case, exactly as in Postgres and in
+ * the API, so nothing converts them. Use `User`, `NewUser` and `UserUpdate` below, never this
+ * interface directly.
  * `Generated` columns have a database default, so they're optional on insert and update.
  *
  * `pg` returns `bigint` and `numeric` columns as strings, not numbers (they can exceed 2^53).
@@ -23,11 +24,11 @@ export interface UserTable {
   /** A password hash, never the plain password. */
   password: string;
   role: Generated<UserRole>;
-  emailVerified: Generated<boolean>;
+  email_verified: Generated<boolean>;
   status: Generated<UserStatus>;
-  createdAt: Generated<Date>;
+  created_at: Generated<Date>;
   /** Maintained by a database trigger on every update, so it can't be written. */
-  updatedAt: GeneratedAlways<Date>;
+  updated_at: GeneratedAlways<Date>;
 }
 
 export type User = Selectable<UserTable>;

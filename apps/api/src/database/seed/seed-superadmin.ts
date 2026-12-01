@@ -27,7 +27,7 @@ export async function seedSuperAdmin(
 
   await db
     .insertInto("user")
-    .values({ name, email, password: passwordHash, role: "SuperAdmin", emailVerified: true })
+    .values({ name, email, password: passwordHash, role: "SuperAdmin", email_verified: true })
     .execute();
   return "created";
 }

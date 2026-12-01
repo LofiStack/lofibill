@@ -1,4 +1,4 @@
-import { CamelCasePlugin, Kysely, PostgresDialect, sql, type Transaction } from "kysely";
+import { Kysely, PostgresDialect, sql, type Transaction } from "kysely";
 import { Pool } from "pg";
 
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from "@nestjs/common";
@@ -31,7 +31,6 @@ export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
     );
     this.kysely = new Kysely<Database>({
       dialect: new PostgresDialect({ pool: this.pool }),
-      plugins: [new CamelCasePlugin()],
       log: createQueryLogger(this.logger),
     });
   }

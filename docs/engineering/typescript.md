@@ -24,6 +24,7 @@
 | Zod schemas                | `camelCase` + `Schema`    | `createInvoiceSchema`               |
 | Schema ids (OpenAPI)       | `PascalCase`, no suffix   | `.meta({ id: "CreateInvoice" })`    |
 | Booleans                   | `is`, `has`, `can` prefix | `isPaid`                            |
+| API and database fields    | `snake_case`              | `created_at`, `email_verified`      |
 
 Nest file suffixes follow the framework: `*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.spec.ts`.
 

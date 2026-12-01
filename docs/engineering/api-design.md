@@ -2,6 +2,7 @@
 
 ## Resources and routes
 
+- Field names are `snake_case` in request and response bodies, query parameters, webhook payloads and database columns: the same name in every layer (`email_verified`, `created_at`), so nothing converts between them. Route paths stay kebab-case.
 - Plural, lowercase, kebab-case nouns: `/invoices`, `/subscription-plans`. Nest by ownership only when the child can't exist alone: `/customers/{id}/payment-methods`.
 - Actions that aren't CRUD are sub-resources or verbs on the resource: `POST /subscriptions/{id}/cancel`.
 - Version the API in the URL or by header when a breaking change is unavoidable, and keep the previous version until clients move. Additive changes (new optional fields, new endpoints) don't need a new version.
