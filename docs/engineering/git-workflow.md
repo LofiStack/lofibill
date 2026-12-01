@@ -17,7 +17,8 @@ The husky pre-commit hook runs lint-staged (Biome on code, Prettier on Markdown)
 
 ## Branches and pull requests
 
-- `main` is always releasable. Work on short-lived branches named `type/short-description` (`feat/subscription-plans`, `fix/invoice-rounding`).
+- `main` is always releasable.
+- Commit on the branch you are already on. Create a new branch only when explicitly asked to, and never on your own initiative, including when you are on `main`. When asked, use a short-lived branch named `type/short-description` (`feat/subscription-plans`, `fix/invoice-rounding`).
 - Rebase or merge `main` into your branch before opening a pull request. Don't rewrite history that others have pulled, and never force-push `main`.
 - A pull request does one thing, stays small enough to review in one sitting, and describes what changed and why, plus how it was tested.
 - Required before merge: lint, typecheck, build and tests pass, and at least one reviewer approves.
