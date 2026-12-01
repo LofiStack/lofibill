@@ -8,7 +8,7 @@ export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
  * Describes the `user` table to Kysely. Field names are snake_case, exactly as in Postgres and in
- * the API, so nothing converts them. Use `User`, `NewUser` and `UserUpdate` below, never this
+ * the API, so nothing converts them. Use `User`, `UserInsert` and `UserUpdate` below, never this
  * interface directly.
  * `Generated` columns have a database default, so they're optional on insert and update.
  *
@@ -32,5 +32,5 @@ export interface UserTable {
 }
 
 export type User = Selectable<UserTable>;
-export type NewUser = Insertable<UserTable>;
+export type UserInsert = Insertable<UserTable>;
 export type UserUpdate = Updateable<UserTable>;

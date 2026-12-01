@@ -15,18 +15,21 @@
 
 ## Naming
 
-| Thing                      | Style                     | Example                             |
-| -------------------------- | ------------------------- | ----------------------------------- |
-| Files and folders          | `kebab-case`              | `create-invoice.dto.ts`             |
-| Classes, types, interfaces | `PascalCase`              | `InvoiceService`, `CreateInvoice`   |
-| Variables, functions       | `camelCase`               | `findOpenInvoices`                  |
-| Constants                  | `SCREAMING_SNAKE_CASE`    | `MAX_PAGE_SIZE` (module-level only) |
-| Zod schemas                | `camelCase` + `Schema`    | `createInvoiceSchema`               |
-| Schema ids (OpenAPI)       | `PascalCase`, no suffix   | `.meta({ id: "CreateInvoice" })`    |
-| Booleans                   | `is`, `has`, `can` prefix | `isPaid`                            |
-| API and database fields    | `snake_case`              | `created_at`, `email_verified`      |
+| Thing                      | Style                                       | Example                             |
+| -------------------------- | ------------------------------------------- | ----------------------------------- |
+| Files and folders          | `kebab-case`                                | `create-invoice.dto.ts`             |
+| Classes, types, interfaces | `PascalCase`                                | `InvoiceService`, `CreateInvoice`   |
+| Variables, functions       | `camelCase`                                 | `findOpenInvoices`                  |
+| Constants                  | `SCREAMING_SNAKE_CASE`                      | `MAX_PAGE_SIZE` (module-level only) |
+| Zod schemas                | `camelCase` + `Schema`                      | `createInvoiceSchema`               |
+| Schema ids (OpenAPI)       | `PascalCase`, no suffix                     | `.meta({ id: "CreateInvoice" })`    |
+| Booleans                   | `is`, `has`, `can` prefix                   | `isPaid`                            |
+| API and database fields    | `snake_case`                                | `created_at`, `email_verified`      |
+| Database row types         | `<Table>`, `<Table>Insert`, `<Table>Update` | `User`, `UserInsert`, `UserUpdate`  |
 
 Nest file suffixes follow the framework: `*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.spec.ts`.
+
+Database types live in `apps/api/src/database/types/<table>.table.ts`, one file per table. It exports the Kysely table interface (`UserTable`) and the row types named `<Table>` (read), `<Table>Insert` (insert) and `<Table>Update`, then the table is added to the `Database` interface in `database.types.ts`. These names are for database rows, and "insert" is the database operation (Kysely's `Insertable`). API request and response schemas keep the verb-first style above (`CreateInvoice`), so `InvoiceInsert` (a row) and `CreateInvoice` (a request body) never mean the same thing.
 
 ## Zod schemas
 
