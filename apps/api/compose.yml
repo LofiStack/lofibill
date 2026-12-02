@@ -1,5 +1,5 @@
 # Fixed project name so containers/volumes keep their names regardless of the folder.
-name: ls-billing-subscription
+name: lofibill
 
 services:
   postgres:
