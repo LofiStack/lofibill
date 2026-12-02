@@ -3,10 +3,11 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 
-import { AppConfigModule } from "../../config/config.module.js";
-import type { Env } from "../../config/env.schema.js";
-import { DatabaseModule } from "../database.module.js";
-import { DatabaseService } from "../database.service.js";
+import { AppConfigModule } from "@/config/config.module.js";
+import type { Env } from "@/config/env.schema.js";
+import { DatabaseModule } from "@/database/database.module.js";
+import { DatabaseService } from "@/database/database.service.js";
+
 import { assertSeedCredentialsAreSafe, seedSuperAdmin } from "./seed-superadmin.js";
 
 /** Just enough of the app to read the validated config and get a database connection. */

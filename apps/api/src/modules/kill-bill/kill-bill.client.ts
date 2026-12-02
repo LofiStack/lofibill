@@ -1,7 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
-import type { Env } from "../../config/env.schema.js";
+import type { Env } from "@/config/env.schema.js";
+
 import { KillBillError } from "./kill-bill.error.js";
 
 /** A tenant's own credentials. They're stored with the tenant, so they're passed per call, not configured. */

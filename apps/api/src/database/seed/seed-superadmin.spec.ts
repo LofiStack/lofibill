@@ -1,4 +1,5 @@
-import { DEFAULT_SEED_SUPERADMIN } from "../../config/env.schema.js";
+import { DEFAULT_SEED_SUPERADMIN } from "@/config/env.schema.js";
+
 import { assertSeedCredentialsAreSafe } from "./seed-superadmin.js";
 
 describe("assertSeedCredentialsAreSafe", () => {

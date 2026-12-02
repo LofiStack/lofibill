@@ -3,7 +3,8 @@ import { Migrator } from "kysely/migration";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 
-import { AppConfigModule } from "../config/config.module.js";
+import { AppConfigModule } from "@/config/config.module.js";
+
 import { DatabaseModule } from "./database.module.js";
 import { DatabaseService } from "./database.service.js";
 import { migrationProvider } from "./migrations/index.js";

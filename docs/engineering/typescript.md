@@ -9,6 +9,7 @@
 ## Modules and imports
 
 - ESM everywhere. Relative imports end in `.js` (`import { X } from "./x.js"`), and `__dirname` doesn't exist (use `import.meta.dirname`).
+- In `apps/api`, a file in the same folder is imported relatively (`./user.service.js`). Anything that would need `../` uses the `@/` alias for `src/` instead (`@/config/env.schema.js`), including from `test/`. Never write `../`. The alias is declared in `tsconfig.json`, Vitest resolves it through `tsconfigPaths`, and `nest build` rewrites it to relative paths in `dist/`, so don't add another resolver.
 - Use `import type` for types that are only used as types. **Exception:** never `import type` a class NestJS injects through a constructor; the runtime reference is required for dependency injection.
 - Import order is handled by Biome's organize-imports; don't hand-sort.
 - Cross-package imports go through the package name (`@lofibill/contract`), never by reaching into another package's `src/` or `dist/`.

@@ -1,6 +1,7 @@
 import type { ConfigService } from "@nestjs/config";
 
-import type { Env } from "../../config/env.schema.js";
+import type { Env } from "@/config/env.schema.js";
+
 import { KillBillClient } from "./kill-bill.client.js";
 import { KillBillError } from "./kill-bill.error.js";
 

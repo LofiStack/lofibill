@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { USER_ROLES, USER_STATUSES, type UserPublic } from "../../database/types/user.table.js";
+import { USER_ROLES, USER_STATUSES, type UserPublic } from "@/database/types/user.table.js";
 
 const MAX_PAGE_SIZE = 100;
 

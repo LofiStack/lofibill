@@ -1,8 +1,9 @@
 import { PasswordHasher } from "@nestjs/authentication";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
-import { isUniqueViolation } from "../../database/errors.js";
-import type { UserUpdate } from "../../database/types/user.table.js";
+import { isUniqueViolation } from "@/database/errors.js";
+import type { UserUpdate } from "@/database/types/user.table.js";
+
 import {
   type CreateUser,
   type ListUsersQuery,

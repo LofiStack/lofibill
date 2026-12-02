@@ -3,7 +3,8 @@ import { DatabaseError } from "pg";
 import { PasswordHasher } from "@nestjs/authentication";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 
-import type { UserPublic } from "../../database/types/user.table.js";
+import type { UserPublic } from "@/database/types/user.table.js";
+
 import { UserRepository } from "./user.repository.js";
 import { UserService } from "./user.service.js";
 

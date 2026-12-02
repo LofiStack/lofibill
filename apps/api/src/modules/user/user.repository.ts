@@ -2,9 +2,9 @@ import type { Kysely } from "kysely";
 
 import { Injectable } from "@nestjs/common";
 
-import { DatabaseService } from "../../database/database.service.js";
-import type { Database } from "../../database/database.types.js";
-import type { UserInsert, UserPublic, UserUpdate } from "../../database/types/user.table.js";
+import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
+import type { UserInsert, UserPublic, UserUpdate } from "@/database/types/user.table.js";
 
 // Every query selects these columns explicitly, never `selectAll`, so the password hash can't
 // reach a response or a log by accident.

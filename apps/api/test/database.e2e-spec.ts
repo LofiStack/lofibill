@@ -7,12 +7,12 @@ import { PasswordHasher } from "@nestjs/authentication";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
 
-import { AppConfigModule } from "../src/config/config.module.js";
-import { DatabaseModule } from "../src/database/database.module.js";
-import { DatabaseService } from "../src/database/database.service.js";
-import type { Database } from "../src/database/database.types.js";
-import { migrationProvider } from "../src/database/migrations/index.js";
-import { seedSuperAdmin } from "../src/database/seed/seed-superadmin.js";
+import { AppConfigModule } from "@/config/config.module.js";
+import { DatabaseModule } from "@/database/database.module.js";
+import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
+import { migrationProvider } from "@/database/migrations/index.js";
+import { seedSuperAdmin } from "@/database/seed/seed-superadmin.js";
 
 describe("user table (e2e, needs `pnpm api docker:up`)", () => {
   let moduleRef: TestingModule;

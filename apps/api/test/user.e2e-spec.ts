@@ -5,9 +5,9 @@ import { PasswordHasher } from "@nestjs/authentication";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 
-import { AppModule } from "../src/app.module.js";
-import { configureApp } from "../src/configure-app.js";
-import { DatabaseService } from "../src/database/database.service.js";
+import { AppModule } from "@/app.module.js";
+import { configureApp } from "@/configure-app.js";
+import { DatabaseService } from "@/database/database.service.js";
 
 // Every email this suite creates uses this domain, so leftovers from a crashed run are cleaned up.
 const DOMAIN = "users-e2e.example.com";

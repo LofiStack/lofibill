@@ -4,7 +4,8 @@ import { Pool } from "pg";
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
-import type { Env } from "../config/env.schema.js";
+import type { Env } from "@/config/env.schema.js";
+
 import { createQueryLogger, describeDatabaseTarget } from "./database.logging.js";
 import type { Database } from "./database.types.js";
 

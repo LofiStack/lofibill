@@ -1,7 +1,7 @@
 import type { Kysely } from "kysely";
 
-import { DEFAULT_SEED_SUPERADMIN, type Env } from "../../config/env.schema.js";
-import type { Database } from "../database.types.js";
+import { DEFAULT_SEED_SUPERADMIN, type Env } from "@/config/env.schema.js";
+import type { Database } from "@/database/database.types.js";
 
 export interface SuperAdminSeed {
   name: string;

@@ -3,7 +3,8 @@ import { LoggerModule } from "nestjs-pino";
 import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
-import type { Env } from "../config/env.schema.js";
+import type { Env } from "@/config/env.schema.js";
+
 import { buildPinoOptions } from "./pino-options.js";
 
 @Module({

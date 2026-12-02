@@ -3,8 +3,8 @@ import request from "supertest";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 
-import { AppModule } from "../src/app.module.js";
-import { configureApp } from "../src/configure-app.js";
+import { AppModule } from "@/app.module.js";
+import { configureApp } from "@/configure-app.js";
 
 const ALLOWED_ORIGIN = "https://app.example.com";
 

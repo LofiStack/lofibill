@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Options } from "pino-http";
 
-import type { Env } from "../config/env.schema.js";
+import type { Env } from "@/config/env.schema.js";
 
 const MAX_REQUEST_ID_LENGTH = 128;
 
