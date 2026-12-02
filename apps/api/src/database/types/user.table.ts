@@ -32,5 +32,7 @@ export interface UserTable {
 }
 
 export type User = Selectable<UserTable>;
+/** A user without the password hash: the only shape that may leave the repository. */
+export type UserPublic = Omit<User, "password">;
 export type UserInsert = Insertable<UserTable>;
 export type UserUpdate = Updateable<UserTable>;

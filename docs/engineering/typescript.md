@@ -41,5 +41,7 @@ Database types live in `apps/api/src/database/types/<table>.table.ts`, one file 
 ## Code organization
 
 - One feature per folder: module, controller (HTTP only), service (business rules), repository (queries). Controllers don't contain business logic and services don't know about HTTP.
+- In `apps/api`, core features live in `src/modules/<feature>/`: a singular, kebab-case folder (`user`, `subscription-plan`) holding the feature's `<feature>.module.ts`, `.controller.ts`, `.service.ts`, `.repository.ts`, `.dto.ts` and their `*.spec.ts`. Register each module in `AppModule`. Routes stay plural (`/users`) even though the folder is singular.
+- Code every feature depends on, not a feature itself, stays beside `modules/` as `src/<name>/` (`config`, `logger`, `database`). Features may import from these; they don't import from each other's folders. When a feature needs another's data, it registers that feature's repository in its own module instead of importing the other module.
 - Keep functions short and single-purpose. Extract when a function does two things, not before.
 - Comments explain why, not what. Delete commented-out code.
