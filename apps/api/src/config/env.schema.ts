@@ -54,6 +54,10 @@ export const envSchema = z
     TRUST_PROXY: trustProxySchema,
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+    // No default on purpose: a key that is public in this repo would make the encryption pointless.
+    SECRETS_ENCRYPTION_KEY: z.base64().refine((key) => Buffer.from(key, "base64").length === 32, {
+      message: "must decode to exactly 32 bytes (generate one with `openssl rand -base64 32`)",
+    }),
     SEED_SUPERADMIN_NAME: z.string().trim().min(1).default(DEFAULT_SEED_SUPERADMIN.name),
     // Emails are stored lowercase (the user table has a CHECK), so normalise here.
     SEED_SUPERADMIN_EMAIL: z

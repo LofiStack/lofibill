@@ -197,4 +197,57 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       });
     });
   });
+
+  describe("tenant table", () => {
+    const tenantIds: string[] = [];
+    const insertTenant = async (overrides: { name?: string; api_key?: string } = {}) => {
+      const tenant = await db
+        .insertInto("tenant")
+        .values({
+          name: `db-e2e-${randomUUID()}`,
+          api_key: `lb_${randomUUID()}`,
+          api_secret: "v1:iv:tag:data",
+          ...overrides,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      tenantIds.push(tenant.id);
+      return tenant;
+    };
+
+    afterAll(async () => {
+      if (tenantIds.length > 0) {
+        await db.deleteFrom("tenant").where("id", "in", tenantIds).execute();
+      }
+    });
+
+    it("generates a UUIDv7 id and the timestamps", async () => {
+      const tenant = await insertTenant();
+
+      expect(tenant.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      expect(tenant.created_at).toBeInstanceOf(Date);
+    });
+
+    it("rejects a duplicate name and a duplicate api_key", async () => {
+      const { name, api_key } = await insertTenant();
+
+      await expect(insertTenant({ name })).rejects.toThrow(/tenant_name_key/);
+      await expect(insertTenant({ api_key })).rejects.toThrow(/tenant_api_key_key/);
+    });
+
+    it("bumps updated_at on update and leaves created_at alone", async () => {
+      const tenant = await insertTenant();
+      await setTimeout(20);
+
+      const updated = await db
+        .updateTable("tenant")
+        .set({ name: `db-e2e-${randomUUID()}` })
+        .where("id", "=", tenant.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+
+      expect(updated.updated_at.getTime()).toBeGreaterThan(tenant.updated_at.getTime());
+      expect(updated.created_at).toEqual(tenant.created_at);
+    });
+  });
 });

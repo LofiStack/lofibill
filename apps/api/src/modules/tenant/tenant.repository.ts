@@ -1,0 +1,48 @@
+import type { Kysely } from "kysely";
+
+import { Injectable } from "@nestjs/common";
+
+import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
+import type { TenantInsert, TenantPublic } from "@/database/types/tenant.table.js";
+
+// Every query selects these columns explicitly, never `selectAll`, so a tenant's Kill Bill
+// credentials can't reach a response or a log by accident.
+const PUBLIC_COLUMNS = ["id", "name", "created_at", "updated_at"] as const;
+
+export interface TenantFilter {
+  limit: number;
+  cursor?: string;
+}
+
+@Injectable()
+export class TenantRepository {
+  constructor(private readonly db: DatabaseService) {}
+
+  insert(tenant: TenantInsert, executor: Kysely<Database> = this.db.kysely): Promise<TenantPublic> {
+    return executor
+      .insertInto("tenant")
+      .values(tenant)
+      .returning(PUBLIC_COLUMNS)
+      .executeTakeFirstOrThrow();
+  }
+
+  findById(id: string): Promise<TenantPublic | undefined> {
+    return this.db.kysely
+      .selectFrom("tenant")
+      .select(PUBLIC_COLUMNS)
+      .where("id", "=", id)
+      .executeTakeFirst();
+  }
+
+  /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
+  list({ limit, cursor }: TenantFilter): Promise<TenantPublic[]> {
+    let query = this.db.kysely
+      .selectFrom("tenant")
+      .select(PUBLIC_COLUMNS)
+      .orderBy("id")
+      .limit(limit);
+    if (cursor) query = query.where("id", ">", cursor);
+    return query.execute();
+  }
+}

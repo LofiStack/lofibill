@@ -3,7 +3,23 @@ import { envSchema } from "./env.schema.js";
 const valid = {
   DATABASE_URL: "postgresql://billing:billing@localhost:5432/billing",
   REDIS_URL: "redis://localhost:6379",
+  SECRETS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
 };
+
+describe("envSchema SECRETS_ENCRYPTION_KEY", () => {
+  it("accepts 32 bytes of base64", () => {
+    expect(envSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not base64", "not base64!"],
+    ["16 bytes", Buffer.alloc(16, 1).toString("base64")],
+    ["33 bytes", Buffer.alloc(33, 1).toString("base64")],
+  ])("rejects a key that is %s", (_name, key) => {
+    expect(envSchema.safeParse({ ...valid, SECRETS_ENCRYPTION_KEY: key }).success).toBe(false);
+  });
+});
 
 describe("envSchema", () => {
   it("applies defaults and coerces PORT", () => {
