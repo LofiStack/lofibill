@@ -35,7 +35,7 @@ pnpm api build && pnpm api db:migrate   # apply migrations (db:rollback reverts 
 pnpm api db:seed     # create the SuperAdmin from SEED_SUPERADMIN_* (needs a build; refuses the default password in production)
 ```
 
-The Kill Bill services in `apps/api/compose.yml` are opt-in: `docker compose -f apps/api/compose.yml --profile killbill up -d --wait`.
+The Kill Bill services in `apps/api/compose.yml` are opt-in: `pnpm api docker:killbill:up` (and `docker:killbill:down`). The API reaches Kill Bill through `KillBillClient` in `src/modules/kill-bill`, configured by the `KILLBILL_*` variables in `.env.example`.
 
 ## Tooling conventions
 

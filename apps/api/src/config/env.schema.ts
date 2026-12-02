@@ -42,21 +42,42 @@ export const DEFAULT_SEED_SUPERADMIN = {
   password: "ChangeMe123!",
 } as const;
 
-export const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().min(1).max(65_535).default(5000),
-  LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
-  CORS_ORIGINS: originListSchema,
-  TRUST_PROXY: trustProxySchema,
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-  SEED_SUPERADMIN_NAME: z.string().trim().min(1).default(DEFAULT_SEED_SUPERADMIN.name),
-  // Emails are stored lowercase (the user table has a CHECK), so normalise here.
-  SEED_SUPERADMIN_EMAIL: z
-    .email()
-    .transform((email) => email.toLowerCase())
-    .default(DEFAULT_SEED_SUPERADMIN.email),
-  SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
-});
+/** Kill Bill's out-of-the-box admin password, which `compose.yml` runs with. Local development only. */
+export const DEFAULT_KILLBILL_PASSWORD = "password";
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(5000),
+    LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
+    CORS_ORIGINS: originListSchema,
+    TRUST_PROXY: trustProxySchema,
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+    SEED_SUPERADMIN_NAME: z.string().trim().min(1).default(DEFAULT_SEED_SUPERADMIN.name),
+    // Emails are stored lowercase (the user table has a CHECK), so normalise here.
+    SEED_SUPERADMIN_EMAIL: z
+      .email()
+      .transform((email) => email.toLowerCase())
+      .default(DEFAULT_SEED_SUPERADMIN.email),
+    SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
+    // Trailing slashes are stripped so paths can be appended without doubling them.
+    KILLBILL_URL: z
+      .url({ protocol: /^https?$/ })
+      .transform((url) => url.replace(/\/+$/, ""))
+      .default("http://localhost:8080"),
+    KILLBILL_USERNAME: z.string().min(1).default("admin"),
+    KILLBILL_PASSWORD: z.string().min(1).default(DEFAULT_KILLBILL_PASSWORD),
+    /** Sent as `X-Killbill-CreatedBy`, which Kill Bill records in its audit log on every write. */
+    KILLBILL_CREATED_BY: z.string().min(1).default("lofibill-api"),
+    KILLBILL_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
+  })
+  .refine(
+    (env) => env.NODE_ENV !== "production" || env.KILLBILL_PASSWORD !== DEFAULT_KILLBILL_PASSWORD,
+    {
+      path: ["KILLBILL_PASSWORD"],
+      message: "must not be Kill Bill's default password in production",
+    }
+  );
 
 export type Env = z.infer<typeof envSchema>;

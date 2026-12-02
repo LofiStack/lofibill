@@ -51,6 +51,46 @@ describe("envSchema TRUST_PROXY", () => {
   });
 });
 
+describe("envSchema KILLBILL_*", () => {
+  it("falls back to the compose.yml development defaults", () => {
+    expect(envSchema.parse(valid)).toMatchObject({
+      KILLBILL_URL: "http://localhost:8080",
+      KILLBILL_USERNAME: "admin",
+      KILLBILL_PASSWORD: "password",
+      KILLBILL_CREATED_BY: "lofibill-api",
+      KILLBILL_TIMEOUT_MS: 10_000,
+    });
+  });
+
+  it("strips trailing slashes from the URL and coerces the timeout", () => {
+    const parsed = envSchema.parse({
+      ...valid,
+      KILLBILL_URL: "https://billing.example.com//",
+      KILLBILL_TIMEOUT_MS: "2500",
+    });
+    expect(parsed).toMatchObject({
+      KILLBILL_URL: "https://billing.example.com",
+      KILLBILL_TIMEOUT_MS: 2500,
+    });
+  });
+
+  it("rejects a malformed URL, an empty credential and a bad timeout", () => {
+    expect(envSchema.safeParse({ ...valid, KILLBILL_URL: "ftp://x" }).success).toBe(false);
+    expect(envSchema.safeParse({ ...valid, KILLBILL_URL: "killbill" }).success).toBe(false);
+    expect(envSchema.safeParse({ ...valid, KILLBILL_USERNAME: "" }).success).toBe(false);
+    expect(envSchema.safeParse({ ...valid, KILLBILL_TIMEOUT_MS: "0" }).success).toBe(false);
+  });
+
+  it("refuses the default password in production only", () => {
+    expect(envSchema.safeParse({ ...valid, NODE_ENV: "production" }).success).toBe(false);
+    expect(
+      envSchema.safeParse({ ...valid, NODE_ENV: "production", KILLBILL_PASSWORD: "s3cure-pass" })
+        .success
+    ).toBe(true);
+    expect(envSchema.safeParse({ ...valid, NODE_ENV: "development" }).success).toBe(true);
+  });
+});
+
 describe("envSchema SEED_SUPERADMIN_*", () => {
   it("falls back to the development defaults", () => {
     expect(envSchema.parse(valid)).toMatchObject({
