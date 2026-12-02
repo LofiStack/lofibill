@@ -11,6 +11,8 @@ export interface KillBillTenant {
   apiSecret: string;
 }
 
+export type KillBillMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
 export interface KillBillRequestOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined>;
@@ -44,10 +46,33 @@ export class KillBillClient {
    * underlying `fetch` error.
    */
   async request<T = undefined>(
-    method: "GET" | "POST" | "PUT" | "DELETE",
+    method: KillBillMethod,
     path: string,
-    { body, query, tenant }: KillBillRequestOptions = {}
+    options: KillBillRequestOptions = {}
   ): Promise<T> {
+    const response = await this.send(method, path, options);
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  /**
+   * POSTs to `/1.0/kb<path>` to create a resource and returns the id Kill Bill gave it. Kill Bill
+   * answers a create with 201, an empty body and the new resource's URL in `Location`, and ignores
+   * any id sent in the body, so that header is the only place the id appears.
+   */
+  async create(path: string, options: KillBillRequestOptions = {}): Promise<string> {
+    const response = await this.send("POST", path, options);
+    const id = response.headers.get("location")?.split("/").filter(Boolean).at(-1);
+    if (!id)
+      throw new KillBillError(response.status, "Kill Bill did not return the new resource's id");
+    return id;
+  }
+
+  private async send(
+    method: KillBillMethod,
+    path: string,
+    { body, query, tenant }: KillBillRequestOptions
+  ): Promise<Response> {
     const response = await fetch(this.url(`/1.0/kb${path}`, query), {
       method,
       headers: this.headers(body !== undefined, tenant),
@@ -55,8 +80,7 @@ export class KillBillClient {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!response.ok) throw new KillBillError(response.status, await errorMessage(response));
-    const text = await response.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    return response;
   }
 
   /** True when Kill Bill reports itself healthy. Never throws: an unreachable server is just "not healthy". */

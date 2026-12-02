@@ -21,7 +21,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
   let cipher: SecretCipher;
   let server: ReturnType<NestExpressApplication["getHttpServer"]>;
   // Kill Bill is the edge of the system, so it is faked; Postgres is real.
-  const killBill = { request: vi.fn() };
+  const killBill = { create: vi.fn() };
 
   const cleanUp = () =>
     db.kysely.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
@@ -43,7 +43,8 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
   });
 
   beforeEach(() => {
-    killBill.request.mockReset().mockResolvedValue(undefined);
+    // Like Kill Bill, hand back a new id of its own choosing for every tenant.
+    killBill.create.mockReset().mockImplementation(async () => randomUUID());
   });
 
   afterAll(async () => {
@@ -77,13 +78,26 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         .selectAll()
         .where("id", "=", tenant.id)
         .executeTakeFirstOrThrow();
-      expect(killBill.request).toHaveBeenCalledWith("POST", "/tenants", {
+      expect(killBill.create).toHaveBeenCalledWith("/tenants", {
         body: {
           apiKey: row.api_key,
           apiSecret: cipher.decrypt(row.api_secret),
           externalKey: tenant.id,
         },
       });
+    });
+
+    it("saves the id Kill Bill generated, without returning it", async () => {
+      const tenant = await create();
+
+      const row = await db.kysely
+        .selectFrom("tenant")
+        .select("kill_bill_tenant_id")
+        .where("id", "=", tenant.id)
+        .executeTakeFirstOrThrow();
+      expect(row.kill_bill_tenant_id).toBe(await killBill.create.mock.results[0]?.value);
+      expect(row.kill_bill_tenant_id).not.toBe(tenant.id);
+      expect(tenant).not.toHaveProperty("kill_bill_tenant_id");
     });
 
     it("stores the secret encrypted, so the database never holds the plain value", async () => {
@@ -94,7 +108,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         .select("api_secret")
         .where("id", "=", tenant.id)
         .executeTakeFirstOrThrow();
-      const sentSecret = killBill.request.mock.calls[0]?.[2].body.apiSecret;
+      const sentSecret = killBill.create.mock.calls[0]?.[1].body.apiSecret;
       expect(row.api_secret).toMatch(/^v1:/);
       expect(row.api_secret).not.toContain(sentSecret);
     });
@@ -102,15 +116,15 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("returns 409 for a duplicate name and does not call Kill Bill again", async () => {
       const tenantName = name();
       await create(tenantName);
-      killBill.request.mockClear();
+      killBill.create.mockClear();
 
       await request(server).post("/tenants").send({ name: tenantName }).expect(409);
 
-      expect(killBill.request).not.toHaveBeenCalled();
+      expect(killBill.create).not.toHaveBeenCalled();
     });
 
     it("rolls the row back and returns 502 when Kill Bill fails", async () => {
-      killBill.request.mockRejectedValue(new KillBillError(500, "boom"));
+      killBill.create.mockRejectedValue(new KillBillError(500, "boom"));
       const tenantName = name();
 
       await request(server).post("/tenants").send({ name: tenantName }).expect(502);
@@ -127,7 +141,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
       "returns 400 for %j",
       async (body) => {
         await request(server).post("/tenants").send(body).expect(400);
-        expect(killBill.request).not.toHaveBeenCalled();
+        expect(killBill.create).not.toHaveBeenCalled();
       }
     );
   });

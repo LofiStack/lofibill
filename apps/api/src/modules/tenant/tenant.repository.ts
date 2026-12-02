@@ -8,7 +8,7 @@ import type { TenantInsert, TenantPublic } from "@/database/types/tenant.table.j
 
 // Every query selects these columns explicitly, never `selectAll`, so a tenant's Kill Bill
 // credentials can't reach a response or a log by accident.
-const PUBLIC_COLUMNS = ["id", "name", "created_at", "updated_at"] as const;
+const PUBLIC_COLUMNS = ["id", "name", "kill_bill_tenant_id", "created_at", "updated_at"] as const;
 
 export interface TenantFilter {
   limit: number;
@@ -23,6 +23,20 @@ export class TenantRepository {
     return executor
       .insertInto("tenant")
       .values(tenant)
+      .returning(PUBLIC_COLUMNS)
+      .executeTakeFirstOrThrow();
+  }
+
+  /** Records the id Kill Bill gave the tenant, in the same transaction as the insert. */
+  setKillBillTenantId(
+    id: string,
+    killBillTenantId: string,
+    executor: Kysely<Database> = this.db.kysely
+  ): Promise<TenantPublic> {
+    return executor
+      .updateTable("tenant")
+      .set({ kill_bill_tenant_id: killBillTenantId })
+      .where("id", "=", id)
       .returning(PUBLIC_COLUMNS)
       .executeTakeFirstOrThrow();
   }

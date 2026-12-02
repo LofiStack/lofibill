@@ -31,7 +31,7 @@ export class TenantService {
   private readonly logger = new Logger(TenantService.name);
 
   constructor(
-    private readonly tenants: TenantRepository,
+    private readonly tenantRepository: TenantRepository,
     private readonly killBill: KillBillClient,
     private readonly cipher: SecretCipher,
     private readonly db: DatabaseService
@@ -45,27 +45,28 @@ export class TenantService {
   async create({ name }: CreateTenant): Promise<TenantResponse> {
     const apiKey = `lb_${randomBytes(16).toString("hex")}`;
     const apiSecret = randomBytes(32).toString("base64url");
-    let createdInKillBill: string | undefined;
+    let createdInKillBill: { id: string; killBillTenantId: string } | undefined;
 
     try {
       const tenant = await this.db.withTransaction(async (trx) => {
-        const row = await this.tenants.insert(
+        const row = await this.tenantRepository.insert(
           { name, api_key: apiKey, api_secret: this.cipher.encrypt(apiSecret) },
           trx
         );
-        // Our id is Kill Bill's external key, so the two systems can be matched without storing a second id.
-        await this.killBill.request("POST", "/tenants", {
+        // Kill Bill ignores an id we send, so our id goes in as the external key and we keep the id it
+        // generates: either side can now find the other.
+        const killBillTenantId = await this.killBill.create("/tenants", {
           body: { apiKey, apiSecret, externalKey: row.id },
         });
-        createdInKillBill = row.id;
-        return row;
+        createdInKillBill = { id: row.id, killBillTenantId };
+        return this.tenantRepository.setKillBillTenantId(row.id, killBillTenantId, trx);
       });
       return toTenantResponse(tenant);
     } catch (error) {
-      // Only a failed commit lands here with the tenant already in Kill Bill. It can't be undone there.
+      // Only a failure after Kill Bill answered lands here with the tenant already there, and it can't be undone.
       if (createdInKillBill) {
         this.logger.error(
-          `Tenant ${createdInKillBill} exists in Kill Bill but its row was not saved`
+          `Tenant ${createdInKillBill.id} exists in Kill Bill as ${createdInKillBill.killBillTenantId} but its row was not saved`
         );
       }
       throw this.toHttpError(error);
@@ -73,14 +74,14 @@ export class TenantService {
   }
 
   async findOne(id: string): Promise<TenantResponse> {
-    const tenant = await this.tenants.findById(id);
+    const tenant = await this.tenantRepository.findById(id);
     if (!tenant) throw new NotFoundException("Tenant not found");
     return toTenantResponse(tenant);
   }
 
   async list({ limit, ...filter }: ListTenantsQuery): Promise<TenantListResponse> {
     // One extra row tells us whether another page exists without a second count query.
-    const rows = await this.tenants.list({ ...filter, limit: limit + 1 });
+    const rows = await this.tenantRepository.list({ ...filter, limit: limit + 1 });
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {

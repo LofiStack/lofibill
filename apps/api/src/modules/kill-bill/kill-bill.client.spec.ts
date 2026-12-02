@@ -94,6 +94,17 @@ describe("KillBillClient", () => {
       );
     });
 
+    it.each(["PUT", "PATCH", "DELETE"] as const)("sends a %s with its body", async (method) => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+      await client.request(method, "/accounts/a1", { body: { name: "New" } });
+
+      const { init, headers } = lastCall();
+      expect(init.method).toBe(method);
+      expect(init.body).toBe('{"name":"New"}');
+      expect(headers["Content-Type"]).toBe("application/json");
+    });
+
     it("returns undefined for an empty body", async () => {
       fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
 
@@ -132,6 +143,45 @@ describe("KillBillClient", () => {
       await client.request("GET", "/accounts");
 
       expect(lastCall().init.signal).toBeInstanceOf(AbortSignal);
+    });
+  });
+
+  describe("create", () => {
+    const id = "366ea776-acfb-4623-9fd7-0efb0c6de0de";
+    const created = (location: string | null) =>
+      new Response(null, { status: 201, headers: location ? { Location: location } : {} });
+
+    it("POSTs the body and returns the id from the Location header", async () => {
+      fetchMock.mockResolvedValue(created(`http://killbill.test:8080/1.0/kb/tenants/${id}`));
+
+      await expect(client.create("/tenants", { body: { apiKey: "k" } })).resolves.toBe(id);
+
+      const { url, init, headers } = lastCall();
+      expect(url).toBe("http://killbill.test:8080/1.0/kb/tenants");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBe('{"apiKey":"k"}');
+      expect(headers.Authorization).toBe(basicAuth);
+    });
+
+    it("ignores a trailing slash in the Location", async () => {
+      fetchMock.mockResolvedValue(created(`/1.0/kb/accounts/${id}/`));
+
+      await expect(client.create("/accounts")).resolves.toBe(id);
+    });
+
+    it("throws when Kill Bill sends no Location, since the id would be lost", async () => {
+      fetchMock.mockResolvedValue(created(null));
+
+      await expect(client.create("/tenants")).rejects.toBeInstanceOf(KillBillError);
+    });
+
+    it("throws a KillBillError for a non-2xx status", async () => {
+      fetchMock.mockResolvedValue(json({ message: "Tenant already exists" }, 409));
+
+      await expect(client.create("/tenants")).rejects.toMatchObject({
+        status: 409,
+        message: "Tenant already exists",
+      });
     });
   });
 

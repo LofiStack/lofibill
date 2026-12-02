@@ -13,6 +13,11 @@ export interface TenantTable {
   api_key: string;
   /** The tenant's Kill Bill API secret, encrypted by `SecretCipher`. Never the plain secret. */
   api_secret: string;
+  /**
+   * Kill Bill's own id for this tenant (it ignores any id we send). Unique. Null only inside the
+   * create transaction, between the insert and Kill Bill's answer, and for tenants that predate it.
+   */
+  kill_bill_tenant_id: string | null;
   created_at: Generated<Date>;
   /** Maintained by a database trigger on every update, so it can't be written. */
   updated_at: GeneratedAlways<Date>;

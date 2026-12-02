@@ -17,9 +17,11 @@ import { TenantRepository } from "./tenant.repository.js";
 import { TenantService } from "./tenant.service.js";
 
 const ID = "0197e0a8-5b1c-7c3a-9d2e-4f5a6b7c8d9e";
+const KILL_BILL_ID = "366ea776-acfb-4623-9fd7-0efb0c6de0de";
 const row = (overrides: Partial<TenantPublic> = {}): TenantPublic => ({
   id: ID,
   name: "Acme Inc.",
+  kill_bill_tenant_id: null,
   created_at: new Date("2026-12-02T10:00:00Z"),
   updated_at: new Date("2026-12-02T10:00:00Z"),
   ...overrides,
@@ -34,8 +36,13 @@ const duplicateName = () => {
 
 describe("TenantService", () => {
   const trx = { trx: true };
-  const repo = { insert: vi.fn(), findById: vi.fn(), list: vi.fn() };
-  const killBill = { request: vi.fn() };
+  const repo = {
+    insert: vi.fn(),
+    setKillBillTenantId: vi.fn(),
+    findById: vi.fn(),
+    list: vi.fn(),
+  };
+  const killBill = { create: vi.fn() };
   const cipher = { encrypt: vi.fn((plain: string) => `encrypted(${plain})`) };
   const db = {
     withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)),
@@ -50,7 +57,8 @@ describe("TenantService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     repo.insert.mockResolvedValue(row());
-    killBill.request.mockResolvedValue(undefined);
+    repo.setKillBillTenantId.mockResolvedValue(row({ kill_bill_tenant_id: KILL_BILL_ID }));
+    killBill.create.mockResolvedValue(KILL_BILL_ID);
   });
 
   describe("create", () => {
@@ -64,8 +72,8 @@ describe("TenantService", () => {
         api_key: expect.stringMatching(/^lb_[0-9a-f]{32}$/),
       });
 
-      const [method, path, options] = killBill.request.mock.calls[0] ?? [];
-      expect([method, path]).toEqual(["POST", "/tenants"]);
+      const [path, options] = killBill.create.mock.calls[0] ?? [];
+      expect(path).toBe("/tenants");
       expect(options.body).toEqual({
         apiKey: inserted.api_key,
         apiSecret: expect.any(String),
@@ -73,14 +81,30 @@ describe("TenantService", () => {
       });
       // The row is written before Kill Bill is called, which can't undo a tenant.
       expect(repo.insert.mock.invocationCallOrder[0]).toBeLessThan(
-        killBill.request.mock.invocationCallOrder[0] ?? 0
+        killBill.create.mock.invocationCallOrder[0] ?? 0
       );
+    });
+
+    it("saves the id Kill Bill generated, in the same transaction", async () => {
+      await service.create({ name: "Acme Inc." });
+
+      expect(repo.setKillBillTenantId).toHaveBeenCalledWith(ID, KILL_BILL_ID, trx);
+      expect(killBill.create.mock.invocationCallOrder[0]).toBeLessThan(
+        repo.setKillBillTenantId.mock.invocationCallOrder[0] ?? 0
+      );
+    });
+
+    it("fails the create, so the transaction rolls back, when the id can't be saved", async () => {
+      const boom = new Error("boom");
+      repo.setKillBillTenantId.mockRejectedValue(boom);
+
+      await expect(service.create({ name: "Acme Inc." })).rejects.toBe(boom);
     });
 
     it("stores the secret encrypted, never in plain text", async () => {
       await service.create({ name: "Acme Inc." });
 
-      const apiSecret = killBill.request.mock.calls[0]?.[2].body.apiSecret;
+      const apiSecret = killBill.create.mock.calls[0]?.[1].body.apiSecret;
       expect(repo.insert.mock.calls[0]?.[0].api_secret).toBe(`encrypted(${apiSecret})`);
       expect(JSON.stringify(repo.insert.mock.calls[0]?.[0])).not.toContain(`"${apiSecret}"`);
     });
@@ -89,12 +113,12 @@ describe("TenantService", () => {
       await service.create({ name: "A" });
       await service.create({ name: "B" });
 
-      const [first, second] = killBill.request.mock.calls.map((call) => call[2].body);
+      const [first, second] = killBill.create.mock.calls.map((call) => call[1].body);
       expect(first.apiKey).not.toBe(second.apiKey);
       expect(first.apiSecret).not.toBe(second.apiSecret);
     });
 
-    it("returns the tenant without its credentials", async () => {
+    it("returns the tenant without its credentials or Kill Bill's id", async () => {
       const created = await service.create({ name: "Acme Inc." });
 
       expect(created).toEqual({
@@ -109,11 +133,11 @@ describe("TenantService", () => {
       repo.insert.mockRejectedValue(duplicateName());
 
       await expect(service.create({ name: "Acme Inc." })).rejects.toBeInstanceOf(ConflictException);
-      expect(killBill.request).not.toHaveBeenCalled();
+      expect(killBill.create).not.toHaveBeenCalled();
     });
 
     it("turns a Kill Bill rejection into a 502 without leaking its message", async () => {
-      killBill.request.mockRejectedValue(new KillBillError(500, "stack trace with internals"));
+      killBill.create.mockRejectedValue(new KillBillError(500, "stack trace with internals"));
 
       const error = await service.create({ name: "Acme Inc." }).catch((e: unknown) => e);
 
@@ -122,12 +146,12 @@ describe("TenantService", () => {
     });
 
     it("turns a timeout into a 504 and an unreachable Kill Bill into a 502", async () => {
-      killBill.request.mockRejectedValueOnce(
+      killBill.create.mockRejectedValueOnce(
         Object.assign(new Error("timed out"), { name: "TimeoutError" })
       );
       await expect(service.create({ name: "A" })).rejects.toBeInstanceOf(GatewayTimeoutException);
 
-      killBill.request.mockRejectedValueOnce(new TypeError("fetch failed"));
+      killBill.create.mockRejectedValueOnce(new TypeError("fetch failed"));
       await expect(service.create({ name: "B" })).rejects.toBeInstanceOf(BadGatewayException);
     });
 

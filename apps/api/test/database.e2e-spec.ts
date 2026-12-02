@@ -235,6 +235,23 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       await expect(insertTenant({ api_key })).rejects.toThrow(/tenant_api_key_key/);
     });
 
+    it("leaves kill_bill_tenant_id null until set, and rejects a duplicate", async () => {
+      const killBillTenantId = randomUUID();
+      const first = await insertTenant();
+      const second = await insertTenant();
+      expect(first.kill_bill_tenant_id).toBeNull();
+
+      const setId = (id: string) =>
+        db
+          .updateTable("tenant")
+          .set({ kill_bill_tenant_id: killBillTenantId })
+          .where("id", "=", id)
+          .execute();
+      await setId(first.id);
+
+      await expect(setId(second.id)).rejects.toThrow(/tenant_kill_bill_tenant_id_key/);
+    });
+
     it("bumps updated_at on update and leaves created_at alone", async () => {
       const tenant = await insertTenant();
       await setTimeout(20);
