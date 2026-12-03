@@ -10,6 +10,8 @@ import {
 import type { SecretCipher } from "@/crypto/secret-cipher.js";
 import type { DatabaseService } from "@/database/database.service.js";
 import type { TenantPublic } from "@/database/types/tenant.table.js";
+import type { KauiClient } from "@/modules/kaui/kaui.client.js";
+import { KauiError } from "@/modules/kaui/kaui.error.js";
 import type { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
 import { KillBillError } from "@/modules/kill-bill/kill-bill.error.js";
 
@@ -43,6 +45,7 @@ describe("TenantService", () => {
     list: vi.fn(),
   };
   const killBill = { create: vi.fn() };
+  const kaui = { enabled: true, addTenant: vi.fn() };
   const cipher = { encrypt: vi.fn((plain: string) => `encrypted(${plain})`) };
   const db = {
     withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)),
@@ -51,7 +54,8 @@ describe("TenantService", () => {
     repo as unknown as TenantRepository,
     killBill as unknown as KillBillClient,
     cipher as unknown as SecretCipher,
-    db as unknown as DatabaseService
+    db as unknown as DatabaseService,
+    kaui as unknown as KauiClient
   );
 
   beforeEach(() => {
@@ -59,6 +63,8 @@ describe("TenantService", () => {
     repo.insert.mockResolvedValue(row());
     repo.setKillBillTenantId.mockResolvedValue(row({ kill_bill_tenant_id: KILL_BILL_ID }));
     killBill.create.mockResolvedValue(KILL_BILL_ID);
+    kaui.enabled = true;
+    kaui.addTenant.mockResolvedValue(undefined);
   });
 
   describe("create", () => {
@@ -126,6 +132,45 @@ describe("TenantService", () => {
         name: "Acme Inc.",
         created_at: "2026-12-02T10:00:00.000Z",
         updated_at: "2026-12-02T10:00:00.000Z",
+      });
+    });
+
+    describe("Kaui", () => {
+      it("registers the tenant with its name and plain-text credentials once the transaction commits", async () => {
+        await service.create({ name: "Acme Inc." });
+
+        const [, options] = killBill.create.mock.calls[0] ?? [];
+        const { apiKey, apiSecret } = options.body;
+        expect(kaui.addTenant).toHaveBeenCalledWith({ name: "Acme Inc.", apiKey, apiSecret });
+        // After the commit: a rolled-back create must not leave a tenant behind in Kaui.
+        const committed = db.withTransaction.mock.results[0]?.value as Promise<unknown>;
+        await committed;
+        expect(kaui.addTenant.mock.invocationCallOrder[0]).toBeGreaterThan(
+          repo.setKillBillTenantId.mock.invocationCallOrder[0] ?? 0
+        );
+      });
+
+      it("skips Kaui when it isn't configured", async () => {
+        kaui.enabled = false;
+
+        await service.create({ name: "Acme Inc." });
+
+        expect(kaui.addTenant).not.toHaveBeenCalled();
+      });
+
+      it("doesn't register anything when Kill Bill failed", async () => {
+        killBill.create.mockRejectedValue(new KillBillError(500, "boom"));
+
+        await expect(service.create({ name: "Acme Inc." })).rejects.toBeInstanceOf(
+          BadGatewayException
+        );
+        expect(kaui.addTenant).not.toHaveBeenCalled();
+      });
+
+      it("still returns the tenant when Kaui fails: the tenant exists in Kill Bill and can't be undone", async () => {
+        kaui.addTenant.mockRejectedValue(new KauiError("Kaui rejected the login"));
+
+        await expect(service.create({ name: "Acme Inc." })).resolves.toMatchObject({ id: ID });
       });
     });
 
