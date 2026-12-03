@@ -75,6 +75,14 @@ export const envSchema = z
     /** Sent as `X-Killbill-CreatedBy`, which Kill Bill records in its audit log on every write. */
     KILLBILL_CREATED_BY: z.string().min(1).default("lofibill-api"),
     KILLBILL_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
+    // Kaui, Kill Bill's admin UI, lists only tenants registered in it, so the API adds each new tenant there.
+    // No default: leave it unset to skip Kaui entirely. The login is Kaui's own, not Kill Bill's.
+    KAUI_URL: z
+      .url({ protocol: /^https?$/ })
+      .transform((url) => url.replace(/\/+$/, ""))
+      .optional(),
+    KAUI_USERNAME: z.string().min(1).default("admin"),
+    KAUI_PASSWORD: z.string().min(1).default(DEFAULT_KILLBILL_PASSWORD),
   })
   .refine(
     (env) => env.NODE_ENV !== "production" || env.KILLBILL_PASSWORD !== DEFAULT_KILLBILL_PASSWORD,

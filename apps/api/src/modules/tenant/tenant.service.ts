@@ -12,6 +12,7 @@ import {
 import { SecretCipher } from "@/crypto/secret-cipher.js";
 import { DatabaseService } from "@/database/database.service.js";
 import { isUniqueViolation } from "@/database/errors.js";
+import { KauiClient } from "@/modules/kaui/kaui.client.js";
 import { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
 import { KillBillError } from "@/modules/kill-bill/kill-bill.error.js";
 
@@ -34,7 +35,8 @@ export class TenantService {
     private readonly tenantRepository: TenantRepository,
     private readonly killBill: KillBillClient,
     private readonly cipher: SecretCipher,
-    private readonly db: DatabaseService
+    private readonly db: DatabaseService,
+    private readonly kaui: KauiClient
   ) {}
 
   /**
@@ -61,6 +63,7 @@ export class TenantService {
         createdInKillBill = { id: row.id, killBillTenantId };
         return this.tenantRepository.setKillBillTenantId(row.id, killBillTenantId, trx);
       });
+      await this.registerInKaui({ name, apiKey, apiSecret });
       return toTenantResponse(tenant);
     } catch (error) {
       // Only a failure after Kill Bill answered lands here with the tenant already there, and it can't be undone.
@@ -70,6 +73,23 @@ export class TenantService {
         );
       }
       throw this.toHttpError(error);
+    }
+  }
+
+  /**
+   * Kaui lists only the tenants registered in it, so a tenant is invisible there until we add it. This
+   * runs after the commit and never fails the create: the tenant is already in Kill Bill, which can't
+   * delete it, so failing would only leave it orphaned. A miss is logged to be added by hand in Kaui.
+   */
+  private async registerInKaui(tenant: { name: string; apiKey: string; apiSecret: string }) {
+    if (!this.kaui.enabled) return;
+    try {
+      await this.kaui.addTenant(tenant);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Tenant "${tenant.name}" (${tenant.apiKey}) was created but not added to Kaui: ${reason}`
+      );
     }
   }
 
