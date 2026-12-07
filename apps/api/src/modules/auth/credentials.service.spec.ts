@@ -19,8 +19,8 @@ const user = (overrides: Partial<UserPublic> = {}): UserPublic => ({
 
 describe("CredentialsService", () => {
   const hasher = new PasswordHasher({ logN: 10 });
-  const repo = { findCredentials: vi.fn(), update: vi.fn() };
-  const service = new CredentialsService(repo as unknown as UserRepository, hasher);
+  const userRepository = { findCredentials: vi.fn(), update: vi.fn() };
+  const service = new CredentialsService(userRepository as unknown as UserRepository, hasher);
   let hash: string;
 
   beforeAll(async () => {
@@ -29,19 +29,19 @@ describe("CredentialsService", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("returns the user for the right password, and looks the email up lowercase", async () => {
-    repo.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
+    userRepository.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
     await expect(service.verify(" Ada@Example.com ", "Tr0ub4dor&3x")).resolves.toEqual(user());
-    expect(repo.findCredentials).toHaveBeenCalledWith("ada@example.com");
+    expect(userRepository.findCredentials).toHaveBeenCalledWith("ada@example.com");
   });
 
   it("returns null for a wrong password, an unknown email and a suspended user alike", async () => {
-    repo.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
+    userRepository.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
     await expect(service.verify("ada@example.com", "wrong")).resolves.toBeNull();
 
-    repo.findCredentials.mockResolvedValue(undefined);
+    userRepository.findCredentials.mockResolvedValue(undefined);
     await expect(service.verify("nobody@example.com", "Tr0ub4dor&3x")).resolves.toBeNull();
 
-    repo.findCredentials.mockResolvedValue({
+    userRepository.findCredentials.mockResolvedValue({
       user: user({ status: "Suspended" }),
       passwordHash: hash,
     });
@@ -50,7 +50,7 @@ describe("CredentialsService", () => {
 
   it("checks a hash even when the email is unknown", async () => {
     const verify = vi.spyOn(hasher, "verify");
-    repo.findCredentials.mockResolvedValue(undefined);
+    userRepository.findCredentials.mockResolvedValue(undefined);
     await service.verify("nobody@example.com", "whatever");
     expect(verify).toHaveBeenCalledWith("whatever", undefined);
     verify.mockRestore();
@@ -59,11 +59,11 @@ describe("CredentialsService", () => {
   it("rehashes a password hashed with older settings", async () => {
     // The service's hasher is stronger than the one that made the stored hash.
     const stronger = new CredentialsService(
-      repo as unknown as UserRepository,
+      userRepository as unknown as UserRepository,
       new PasswordHasher({ logN: 11 })
     );
-    repo.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
+    userRepository.findCredentials.mockResolvedValue({ user: user(), passwordHash: hash });
     await stronger.verify("ada@example.com", "Tr0ub4dor&3x");
-    expect(repo.update).toHaveBeenCalledWith(user().id, { password: expect.any(String) });
+    expect(userRepository.update).toHaveBeenCalledWith(user().id, { password: expect.any(String) });
   });
 });

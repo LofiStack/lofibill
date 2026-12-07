@@ -28,6 +28,8 @@
 | API and database fields    | `snake_case`                                | `created_at`, `email_verified`      |
 | Database row types         | `<Table>`, `<Table>Insert`, `<Table>Update` | `User`, `UserInsert`, `UserUpdate`  |
 
+Injected dependencies in `apps/api`: name a repository after its class in camelCase, `private readonly userRepository: UserRepository`, in every service, provider and test (the mock is `userRepository` too, not `repo` or `users`). The name says it is a repository, and `users` stays free for a list of users. Inject the repository class itself, never `import type` it. One repository per table, used by its own module's services; another module goes through that module's service (`TenantService.getKillBillCredentials`), unless the module exports the repository on purpose (`UserModule` does for the auth module).
+
 Nest file suffixes follow the framework: `*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.spec.ts`.
 
 Database types live in `apps/api/src/database/types/<table>.table.ts`, one file per table. It exports the Kysely table interface (`UserTable`) and the row types named `<Table>` (read), `<Table>Insert` (insert) and `<Table>Update`, then the table is added to the `Database` interface in `database.types.ts`. These names are for database rows, and "insert" is the database operation (Kysely's `Insertable`). API request and response schemas keep the verb-first style above (`CreateInvoice`), so `InvoiceInsert` (a row) and `CreateInvoice` (a request body) never mean the same thing.

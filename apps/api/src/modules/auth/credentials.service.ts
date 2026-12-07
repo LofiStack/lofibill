@@ -7,7 +7,7 @@ import { UserRepository } from "@/modules/user/user.repository.js";
 @Injectable()
 export class CredentialsService {
   constructor(
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     private readonly passwordHasher: PasswordHasher
   ) {}
 
@@ -17,12 +17,12 @@ export class CredentialsService {
    * (against a dummy hash), so the response time doesn't reveal which emails are registered.
    */
   async verify(email: string, password: string): Promise<UserPublic | null> {
-    const found = await this.users.findCredentials(email.trim().toLowerCase());
+    const found = await this.userRepository.findCredentials(email.trim().toLowerCase());
     const valid = await this.passwordHasher.verify(password, found?.passwordHash);
     if (!valid || !found) return null;
     if (found.user.status !== "Active") return null;
     if (this.passwordHasher.needsRehash(found.passwordHash)) {
-      await this.users.update(found.user.id, {
+      await this.userRepository.update(found.user.id, {
         password: await this.passwordHasher.hash(password),
       });
     }

@@ -12,7 +12,7 @@ import { containsEmailName } from "./password.schema.js";
 export class AuthService {
   constructor(
     private readonly credentials: CredentialsService,
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly signInService: SignInService
   ) {}
@@ -46,7 +46,9 @@ export class AuthService {
     if (containsEmailName(new_password, user.email)) {
       throw new BadRequestException("The new password must not contain your email name");
     }
-    await this.users.update(user.id, { password: await this.passwordHasher.hash(new_password) });
+    await this.userRepository.update(user.id, {
+      password: await this.passwordHasher.hash(new_password),
+    });
     await this.signInService.signOutEverywhere(user.id);
     await this.signInService.signIn(user.id, { method: "password" });
   }

@@ -45,7 +45,7 @@ const duplicateEmail = () => {
 
 describe("AccountService", () => {
   const trx = { trx: true };
-  const repo = {
+  const accountRepository = {
     insert: vi.fn(),
     update: vi.fn(),
     findByIdForUpdate: vi.fn(),
@@ -56,7 +56,7 @@ describe("AccountService", () => {
   const killBill = { create: vi.fn(), request: vi.fn() };
   const db = { withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)) };
   const service = new AccountService(
-    repo as unknown as AccountRepository,
+    accountRepository as unknown as AccountRepository,
     tenants as unknown as TenantService,
     killBill as unknown as KillBillClient,
     db as unknown as DatabaseService
@@ -66,9 +66,11 @@ describe("AccountService", () => {
     vi.resetAllMocks();
     db.withTransaction.mockImplementation((fn: (trx: unknown) => Promise<unknown>) => fn(trx));
     tenants.getKillBillCredentials.mockResolvedValue(credentials);
-    repo.insert.mockResolvedValue(row());
-    repo.update.mockResolvedValue(row({ kill_bill_account_id: KILL_BILL_ID }));
-    repo.findByIdForUpdate.mockResolvedValue(row({ kill_bill_account_id: KILL_BILL_ID }));
+    accountRepository.insert.mockResolvedValue(row());
+    accountRepository.update.mockResolvedValue(row({ kill_bill_account_id: KILL_BILL_ID }));
+    accountRepository.findByIdForUpdate.mockResolvedValue(
+      row({ kill_bill_account_id: KILL_BILL_ID })
+    );
     killBill.create.mockResolvedValue(KILL_BILL_ID);
     killBill.request.mockResolvedValue(undefined);
   });
@@ -77,7 +79,7 @@ describe("AccountService", () => {
     it("inserts in the transaction, then creates the account in Kill Bill as the tenant", async () => {
       await service.create(TENANT, { name: "Ada", email: "ada@example.com", currency: "USD" });
 
-      expect(repo.insert).toHaveBeenCalledWith(
+      expect(accountRepository.insert).toHaveBeenCalledWith(
         expect.objectContaining({ tenant_id: TENANT, email: "ada@example.com" }),
         trx
       );
@@ -85,10 +87,10 @@ describe("AccountService", () => {
         tenant: credentials,
         body: expect.objectContaining({ externalKey: ID, currency: "USD", name: "Ada" }),
       });
-      expect(repo.insert.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(accountRepository.insert.mock.invocationCallOrder[0]).toBeLessThan(
         killBill.create.mock.invocationCallOrder[0] ?? 0
       );
-      expect(repo.update).toHaveBeenCalledWith(
+      expect(accountRepository.update).toHaveBeenCalledWith(
         TENANT,
         ID,
         { kill_bill_account_id: KILL_BILL_ID },
@@ -111,11 +113,11 @@ describe("AccountService", () => {
       await expect(
         service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(repo.insert).not.toHaveBeenCalled();
+      expect(accountRepository.insert).not.toHaveBeenCalled();
     });
 
     it("turns a duplicate email into a 409 and never calls Kill Bill", async () => {
-      repo.insert.mockRejectedValue(duplicateEmail());
+      accountRepository.insert.mockRejectedValue(duplicateEmail());
       await expect(
         service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
       ).rejects.toBeInstanceOf(ConflictException);
@@ -141,28 +143,32 @@ describe("AccountService", () => {
 
   describe("findOne", () => {
     it("returns the account of the tenant", async () => {
-      repo.findById.mockResolvedValue(row());
+      accountRepository.findById.mockResolvedValue(row());
       await expect(service.findOne(TENANT, ID)).resolves.toMatchObject({ id: ID });
-      expect(repo.findById).toHaveBeenCalledWith(TENANT, ID);
+      expect(accountRepository.findById).toHaveBeenCalledWith(TENANT, ID);
     });
 
     it("404s when it isn't found in the tenant", async () => {
-      repo.findById.mockResolvedValue(undefined);
+      accountRepository.findById.mockResolvedValue(undefined);
       await expect(service.findOne(TENANT, ID)).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
   describe("list", () => {
     it("asks for one extra row and sets next_cursor when another page exists", async () => {
-      repo.list.mockResolvedValue([row({ id: "a" }), row({ id: "b" }), row({ id: "c" })]);
+      accountRepository.list.mockResolvedValue([
+        row({ id: "a" }),
+        row({ id: "b" }),
+        row({ id: "c" }),
+      ]);
       const page = await service.list({ tenantId: TENANT, limit: 2 });
-      expect(repo.list).toHaveBeenCalledWith({ tenantId: TENANT, limit: 3 });
+      expect(accountRepository.list).toHaveBeenCalledWith({ tenantId: TENANT, limit: 3 });
       expect(page.data.map((a) => a.id)).toEqual(["a", "b"]);
       expect(page.next_cursor).toBe("b");
     });
 
     it("has a null next_cursor on the last page", async () => {
-      repo.list.mockResolvedValue([row({ id: "a" })]);
+      accountRepository.list.mockResolvedValue([row({ id: "a" })]);
       await expect(service.list({ tenantId: TENANT, limit: 2 })).resolves.toMatchObject({
         next_cursor: null,
       });
@@ -171,10 +177,15 @@ describe("AccountService", () => {
 
   describe("update", () => {
     it("updates the row, then Kill Bill, in one transaction", async () => {
-      repo.update.mockResolvedValue(row({ name: "New" }));
+      accountRepository.update.mockResolvedValue(row({ name: "New" }));
       const updated = await service.update(TENANT, ID, { name: "New", time_zone: "UTC" });
 
-      expect(repo.update).toHaveBeenCalledWith(TENANT, ID, { name: "New", time_zone: "UTC" }, trx);
+      expect(accountRepository.update).toHaveBeenCalledWith(
+        TENANT,
+        ID,
+        { name: "New", time_zone: "UTC" },
+        trx
+      );
       expect(killBill.request).toHaveBeenCalledWith("PUT", `/accounts/${KILL_BILL_ID}`, {
         tenant: credentials,
         body: { name: "New", email: undefined, country: undefined, timeZone: "UTC" },
@@ -183,7 +194,7 @@ describe("AccountService", () => {
     });
 
     it("404s for an unknown account", async () => {
-      repo.findByIdForUpdate.mockResolvedValue(undefined);
+      accountRepository.findByIdForUpdate.mockResolvedValue(undefined);
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
         NotFoundException
       );
@@ -191,7 +202,7 @@ describe("AccountService", () => {
     });
 
     it("409s for a closed account", async () => {
-      repo.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
+      accountRepository.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
         ConflictException
       );
@@ -199,7 +210,7 @@ describe("AccountService", () => {
     });
 
     it("turns a duplicate email into a 409", async () => {
-      repo.update.mockRejectedValue(duplicateEmail());
+      accountRepository.update.mockRejectedValue(duplicateEmail());
       await expect(service.update(TENANT, ID, { email: "a@b.co" })).rejects.toBeInstanceOf(
         ConflictException
       );
@@ -216,20 +227,25 @@ describe("AccountService", () => {
   describe("close", () => {
     it("marks the row closed, then closes the account in Kill Bill", async () => {
       await service.close(TENANT, ID);
-      expect(repo.update).toHaveBeenCalledWith(TENANT, ID, { closed_at: expect.any(Date) }, trx);
+      expect(accountRepository.update).toHaveBeenCalledWith(
+        TENANT,
+        ID,
+        { closed_at: expect.any(Date) },
+        trx
+      );
       expect(killBill.request).toHaveBeenCalledWith("DELETE", `/accounts/${KILL_BILL_ID}`, {
         tenant: credentials,
       });
     });
 
     it("does nothing for an account that is already closed", async () => {
-      repo.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
+      accountRepository.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
       await service.close(TENANT, ID);
       expect(killBill.request).not.toHaveBeenCalled();
     });
 
     it("404s for an unknown account", async () => {
-      repo.findByIdForUpdate.mockResolvedValue(undefined);
+      accountRepository.findByIdForUpdate.mockResolvedValue(undefined);
       await expect(service.close(TENANT, ID)).rejects.toBeInstanceOf(NotFoundException);
     });
 

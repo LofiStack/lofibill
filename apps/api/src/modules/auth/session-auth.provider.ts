@@ -18,7 +18,7 @@ import "./auth.types.js";
 @Injectable()
 export class SessionAuth extends SessionCookieProvider<UserPublic> {
   constructor(
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     registry: AuthenticationRegistry
   ) {
     super();
@@ -26,7 +26,7 @@ export class SessionAuth extends SessionCookieProvider<UserPublic> {
   }
 
   protected async validate(session: SessionRecord): Promise<UserPublic | null> {
-    const user = await this.users.findById(session.userId);
+    const user = await this.userRepository.findById(session.userId);
     return user?.status === "Active" ? user : null;
   }
 }

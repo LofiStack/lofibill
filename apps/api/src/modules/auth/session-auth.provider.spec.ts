@@ -9,10 +9,10 @@ const session = { userId: "u1" } as SessionRecord;
 const user = (status: UserPublic["status"]) => ({ id: "u1", status }) as UserPublic;
 
 describe("SessionAuth", () => {
-  const users = { findById: vi.fn() };
+  const userRepository = { findById: vi.fn() };
   const registry = { registerProvider: vi.fn() };
   const auth = new SessionAuth(
-    users as unknown as UserRepository,
+    userRepository as unknown as UserRepository,
     registry as unknown as AuthenticationRegistry
   );
   const validate = (record: SessionRecord) =>
@@ -25,14 +25,14 @@ describe("SessionAuth", () => {
   });
 
   it("loads the user for an active account", async () => {
-    users.findById.mockResolvedValue(user("Active"));
+    userRepository.findById.mockResolvedValue(user("Active"));
     await expect(validate(session)).resolves.toEqual(user("Active"));
   });
 
   it("ends the session for a suspended or deleted user", async () => {
-    users.findById.mockResolvedValue(user("Suspended"));
+    userRepository.findById.mockResolvedValue(user("Suspended"));
     await expect(validate(session)).resolves.toBeNull();
-    users.findById.mockResolvedValue(undefined);
+    userRepository.findById.mockResolvedValue(undefined);
     await expect(validate(session)).resolves.toBeNull();
   });
 });
