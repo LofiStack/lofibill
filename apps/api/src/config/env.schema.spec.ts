@@ -137,3 +137,23 @@ describe("envSchema SEED_SUPERADMIN_*", () => {
     );
   });
 });
+
+describe("envSchema SESSION_*", () => {
+  it("defaults to a 7 day session, a 1 day idle timeout and a secure cookie", () => {
+    expect(envSchema.parse(valid)).toMatchObject({
+      SESSION_ABSOLUTE_TTL: "7d",
+      SESSION_IDLE_TTL: "1d",
+      SESSION_COOKIE_SECURE: true,
+    });
+  });
+
+  it.each(["7", "seven days", "-1d", "1y"])("rejects the lifetime %s", (ttl) => {
+    expect(envSchema.safeParse({ ...valid, SESSION_ABSOLUTE_TTL: ttl }).success).toBe(false);
+  });
+
+  it("refuses an insecure cookie in production only", () => {
+    const insecure = { ...valid, SESSION_COOKIE_SECURE: "false", KILLBILL_PASSWORD: "not-default" };
+    expect(envSchema.safeParse(insecure).success).toBe(true);
+    expect(envSchema.safeParse({ ...insecure, NODE_ENV: "production" }).success).toBe(false);
+  });
+});

@@ -13,5 +13,6 @@ import { UserService } from "./user.service.js";
     // Used standalone, without the authentication module, which we don't set up yet.
     { provide: PasswordHasher, useFactory: () => new PasswordHasher() },
   ],
+  exports: [UserRepository],
 })
 export class UserModule {}

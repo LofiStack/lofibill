@@ -46,6 +46,20 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
+  /** The one read that returns the password hash, for sign-in. Never pass the hash further than the credentials check. */
+  async findCredentials(
+    email: string
+  ): Promise<{ user: UserPublic; passwordHash: string } | undefined> {
+    const row = await this.db.kysely
+      .selectFrom("user")
+      .select([...PUBLIC_COLUMNS, "password"])
+      .where("email", "=", email)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const { password, ...user } = row;
+    return { user, passwordHash: password };
+  }
+
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({ limit, cursor, role, status }: UserFilter): Promise<UserPublic[]> {
     let query = this.db.kysely.selectFrom("user").select(PUBLIC_COLUMNS).orderBy("id").limit(limit);

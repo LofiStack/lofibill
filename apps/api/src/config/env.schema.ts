@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { Duration } from "@nestjs/authentication";
+
 /** Comma-separated browser origins. Each must be an exact origin: `https://app.example.com`. */
 const originListSchema = z
   .string()
@@ -35,6 +37,14 @@ const trustProxySchema = z
     return /^\d+$/.test(value) ? Number(value) : value;
   });
 
+/** A lifetime such as `30m`, `12h`, `7d` or `1w`, as @nestjs/authentication accepts them. */
+const durationSchema = (fallback: Duration) =>
+  z
+    .string()
+    .regex(/^\d+(ms|s|m|h|d|w)$/, "must look like 30m, 12h, 7d or 1w")
+    .default(fallback as string)
+    .transform((value) => value as Duration);
+
 /** Used by `db:seed` when the `SEED_SUPERADMIN_*` variables are unset. Local development only. */
 export const DEFAULT_SEED_SUPERADMIN = {
   name: "Super Admin",
@@ -58,6 +68,12 @@ export const envSchema = z
     SECRETS_ENCRYPTION_KEY: z.base64().refine((key) => Buffer.from(key, "base64").length === 32, {
       message: "must decode to exactly 32 bytes (generate one with `openssl rand -base64 32`)",
     }),
+    /** Longest a staff session lives, however active. */
+    SESSION_ABSOLUTE_TTL: durationSchema("7d"),
+    /** A staff session ends after this long without a request. */
+    SESSION_IDLE_TTL: durationSchema("1d"),
+    /** Browsers accept `Secure` cookies from http://localhost; turn off only for plain HTTP on another host. */
+    SESSION_COOKIE_SECURE: z.stringbool().default(true),
     SEED_SUPERADMIN_NAME: z.string().trim().min(1).default(DEFAULT_SEED_SUPERADMIN.name),
     // Emails are stored lowercase (the user table has a CHECK), so normalise here.
     SEED_SUPERADMIN_EMAIL: z
@@ -75,6 +91,10 @@ export const envSchema = z
     /** Sent as `X-Killbill-CreatedBy`, which Kill Bill records in its audit log on every write. */
     KILLBILL_CREATED_BY: z.string().min(1).default("lofibill-api"),
     KILLBILL_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
+  })
+  .refine((env) => env.NODE_ENV !== "production" || env.SESSION_COOKIE_SECURE, {
+    path: ["SESSION_COOKIE_SECURE"],
+    message: "must be true in production",
   })
   .refine(
     (env) => env.NODE_ENV !== "production" || env.KILLBILL_PASSWORD !== DEFAULT_KILLBILL_PASSWORD,
