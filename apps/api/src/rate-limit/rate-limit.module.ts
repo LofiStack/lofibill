@@ -14,9 +14,9 @@ import type { Env } from "@/config/env.schema.js";
   imports: [
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
+      useFactory: (configService: ConfigService<Env, true>) => ({
         throttlers: [{ ttl: 60_000, limit: 100 }],
-        skipIf: () => !config.get("RATE_LIMIT_ENABLED", { infer: true }),
+        skipIf: () => !configService.get("RATE_LIMIT_ENABLED", { infer: true }),
         getTracker: (req) => (req.user ? `user:${req.user.id}` : `ip:${req.ip}`),
       }),
     }),

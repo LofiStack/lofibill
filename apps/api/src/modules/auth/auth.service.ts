@@ -11,7 +11,7 @@ import { containsEmailName } from "./password.schema.js";
 @Injectable()
 export class AuthService {
   constructor(
-    private readonly credentials: CredentialsService,
+    private readonly credentialsService: CredentialsService,
     private readonly userRepository: UserRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly signInService: SignInService
@@ -19,7 +19,7 @@ export class AuthService {
 
   /** The user, or null for a wrong email or password or a suspended user (one answer for all). */
   async signIn(email: string, password: string): Promise<UserPublic | null> {
-    const user = await this.credentials.verify(email, password);
+    const user = await this.credentialsService.verify(email, password);
     if (!user) return null;
     await this.signInService.signIn(user.id, { method: "password" });
     return user;
@@ -37,7 +37,7 @@ export class AuthService {
     user: UserPublic,
     { current_password, new_password }: ChangePassword
   ): Promise<void> {
-    if (!(await this.credentials.verify(user.email, current_password))) {
+    if (!(await this.credentialsService.verify(user.email, current_password))) {
       throw new BadRequestException("The current password is incorrect");
     }
     if (new_password === current_password) {

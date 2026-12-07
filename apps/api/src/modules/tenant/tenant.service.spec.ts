@@ -42,15 +42,15 @@ describe("TenantService", () => {
     findById: vi.fn(),
     list: vi.fn(),
   };
-  const killBill = { create: vi.fn() };
-  const cipher = { encrypt: vi.fn((plain: string) => `encrypted(${plain})`) };
+  const killBillClient = { create: vi.fn() };
+  const secretCipher = { encrypt: vi.fn((plain: string) => `encrypted(${plain})`) };
   const db = {
     withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)),
   };
   const service = new TenantService(
     tenantRepository as unknown as TenantRepository,
-    killBill as unknown as KillBillClient,
-    cipher as unknown as SecretCipher,
+    killBillClient as unknown as KillBillClient,
+    secretCipher as unknown as SecretCipher,
     db as unknown as DatabaseService
   );
 
@@ -60,7 +60,7 @@ describe("TenantService", () => {
     tenantRepository.setKillBillTenantId.mockResolvedValue(
       row({ kill_bill_tenant_id: KILL_BILL_ID })
     );
-    killBill.create.mockResolvedValue(KILL_BILL_ID);
+    killBillClient.create.mockResolvedValue(KILL_BILL_ID);
   });
 
   describe("create", () => {
@@ -74,7 +74,7 @@ describe("TenantService", () => {
         api_key: expect.stringMatching(/^lb_[0-9a-f]{32}$/),
       });
 
-      const [path, options] = killBill.create.mock.calls[0] ?? [];
+      const [path, options] = killBillClient.create.mock.calls[0] ?? [];
       expect(path).toBe("/tenants");
       expect(options.body).toEqual({
         apiKey: inserted.api_key,
@@ -83,7 +83,7 @@ describe("TenantService", () => {
       });
       // The row is written before Kill Bill is called, which can't undo a tenant.
       expect(tenantRepository.insert.mock.invocationCallOrder[0]).toBeLessThan(
-        killBill.create.mock.invocationCallOrder[0] ?? 0
+        killBillClient.create.mock.invocationCallOrder[0] ?? 0
       );
     });
 
@@ -91,7 +91,7 @@ describe("TenantService", () => {
       await service.create({ name: "Acme Inc." });
 
       expect(tenantRepository.setKillBillTenantId).toHaveBeenCalledWith(ID, KILL_BILL_ID, trx);
-      expect(killBill.create.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(killBillClient.create.mock.invocationCallOrder[0]).toBeLessThan(
         tenantRepository.setKillBillTenantId.mock.invocationCallOrder[0] ?? 0
       );
     });
@@ -106,7 +106,7 @@ describe("TenantService", () => {
     it("stores the secret encrypted, never in plain text", async () => {
       await service.create({ name: "Acme Inc." });
 
-      const apiSecret = killBill.create.mock.calls[0]?.[1].body.apiSecret;
+      const apiSecret = killBillClient.create.mock.calls[0]?.[1].body.apiSecret;
       expect(tenantRepository.insert.mock.calls[0]?.[0].api_secret).toBe(`encrypted(${apiSecret})`);
       expect(JSON.stringify(tenantRepository.insert.mock.calls[0]?.[0])).not.toContain(
         `"${apiSecret}"`
@@ -117,7 +117,7 @@ describe("TenantService", () => {
       await service.create({ name: "A" });
       await service.create({ name: "B" });
 
-      const [first, second] = killBill.create.mock.calls.map((call) => call[1].body);
+      const [first, second] = killBillClient.create.mock.calls.map((call) => call[1].body);
       expect(first.apiKey).not.toBe(second.apiKey);
       expect(first.apiSecret).not.toBe(second.apiSecret);
     });
@@ -137,11 +137,11 @@ describe("TenantService", () => {
       tenantRepository.insert.mockRejectedValue(duplicateName());
 
       await expect(service.create({ name: "Acme Inc." })).rejects.toBeInstanceOf(ConflictException);
-      expect(killBill.create).not.toHaveBeenCalled();
+      expect(killBillClient.create).not.toHaveBeenCalled();
     });
 
     it("turns a Kill Bill rejection into a 502 without leaking its message", async () => {
-      killBill.create.mockRejectedValue(new KillBillError(500, "stack trace with internals"));
+      killBillClient.create.mockRejectedValue(new KillBillError(500, "stack trace with internals"));
 
       const error = await service.create({ name: "Acme Inc." }).catch((e: unknown) => e);
 
@@ -150,12 +150,12 @@ describe("TenantService", () => {
     });
 
     it("turns a timeout into a 504 and an unreachable Kill Bill into a 502", async () => {
-      killBill.create.mockRejectedValueOnce(
+      killBillClient.create.mockRejectedValueOnce(
         Object.assign(new Error("timed out"), { name: "TimeoutError" })
       );
       await expect(service.create({ name: "A" })).rejects.toBeInstanceOf(GatewayTimeoutException);
 
-      killBill.create.mockRejectedValueOnce(new TypeError("fetch failed"));
+      killBillClient.create.mockRejectedValueOnce(new TypeError("fetch failed"));
       await expect(service.create({ name: "B" })).rejects.toBeInstanceOf(BadGatewayException);
     });
 

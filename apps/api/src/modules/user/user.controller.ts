@@ -50,7 +50,7 @@ import { UserService } from "./user.service.js";
 @ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("users")
 export class UserController {
-  constructor(private readonly users: UserService) {}
+  constructor(private readonly userService: UserService) {}
 
   @Post()
   @Can(UserPolicy, "manage")
@@ -65,7 +65,7 @@ export class UserController {
     @Body({ schema: createUserSchema }) body: CreateUser,
     @Res({ passthrough: true }) res: Response
   ): Promise<UserResponse> {
-    const user = await this.users.create(body);
+    const user = await this.userService.create(body);
     res.setHeader("Location", `/users/${user.id}`);
     return user;
   }
@@ -76,7 +76,7 @@ export class UserController {
   @ApiOkResponse({ standardSchema: userListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query" })
   list(@Query({ schema: listUsersQuerySchema }) query: ListUsersQuery): Promise<UserListResponse> {
-    return this.users.list(query);
+    return this.userService.list(query);
   }
 
   @Get(":id")
@@ -86,7 +86,7 @@ export class UserController {
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such user" })
   findOne(@Param("id", { schema: userIdSchema }) id: string): Promise<UserResponse> {
-    return this.users.findOne(id);
+    return this.userService.findOne(id);
   }
 
   @Patch(":id")
@@ -100,7 +100,7 @@ export class UserController {
     @Param("id", { schema: userIdSchema }) id: string,
     @Body({ schema: updateUserSchema }) body: UpdateUser
   ): Promise<UserResponse> {
-    return this.users.update(id, body);
+    return this.userService.update(id, body);
   }
 
   @Delete(":id")
@@ -111,6 +111,6 @@ export class UserController {
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such user" })
   remove(@Param("id", { schema: userIdSchema }) id: string): Promise<void> {
-    return this.users.remove(id);
+    return this.userService.remove(id);
   }
 }

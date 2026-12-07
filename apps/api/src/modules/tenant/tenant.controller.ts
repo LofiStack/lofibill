@@ -38,7 +38,7 @@ import { TenantService } from "./tenant.service.js";
 @ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants")
 export class TenantController {
-  constructor(private readonly tenants: TenantService) {}
+  constructor(private readonly tenantService: TenantService) {}
 
   @Post()
   @Can(BillingPolicy, "write")
@@ -56,7 +56,7 @@ export class TenantController {
     @Body({ schema: createTenantSchema }) body: CreateTenant,
     @Res({ passthrough: true }) res: Response
   ): Promise<TenantResponse> {
-    const tenant = await this.tenants.create(body);
+    const tenant = await this.tenantService.create(body);
     res.setHeader("Location", `/tenants/${tenant.id}`);
     return tenant;
   }
@@ -69,7 +69,7 @@ export class TenantController {
   list(
     @Query({ schema: listTenantsQuerySchema }) query: ListTenantsQuery
   ): Promise<TenantListResponse> {
-    return this.tenants.list(query);
+    return this.tenantService.list(query);
   }
 
   @Get(":id")
@@ -79,6 +79,6 @@ export class TenantController {
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such tenant" })
   findOne(@Param("id", { schema: tenantIdSchema }) id: string): Promise<TenantResponse> {
-    return this.tenants.findOne(id);
+    return this.tenantService.findOne(id);
   }
 }

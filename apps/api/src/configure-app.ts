@@ -16,13 +16,13 @@ const BODY_LIMIT = "256kb";
  * registered here runs in this order, before Nest's own.
  */
 export function configureApp(app: NestExpressApplication): void {
-  const config = app.get<ConfigService<Env, true>>(ConfigService);
-  const nodeEnv = config.get("NODE_ENV", { infer: true });
-  const corsOrigins = config.get("CORS_ORIGINS", { infer: true });
+  const configService = app.get<ConfigService<Env, true>>(ConfigService);
+  const nodeEnv = configService.get("NODE_ENV", { infer: true });
+  const corsOrigins = configService.get("CORS_ORIGINS", { infer: true });
 
   // Behind a load balancer set TRUST_PROXY to the exact hop count: a value that is too wide lets
   // clients spoof their IP with X-Forwarded-For.
-  app.set("trust proxy", config.get("TRUST_PROXY", { infer: true }));
+  app.set("trust proxy", configService.get("TRUST_PROXY", { infer: true }));
 
   // First, so even requests rejected below (CORS, headers, a 413 from the body parser) get a request id
   // and exactly one completion log. nestjs-pino reuses this instance (`useExisting`) for request context.
@@ -30,7 +30,7 @@ export function configureApp(app: NestExpressApplication): void {
     pinoHttp(
       buildPinoOptions({
         NODE_ENV: nodeEnv,
-        LOG_LEVEL: config.get("LOG_LEVEL", { infer: true }),
+        LOG_LEVEL: configService.get("LOG_LEVEL", { infer: true }),
       })
     )
   );

@@ -27,12 +27,12 @@ import { RedisModule } from "./redis/redis.module.js";
     // rate limiter (which counts by user), then everything that has routes.
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
+      useFactory: (configService: ConfigService<Env, true>) => ({
         session: {
-          absoluteTtl: config.get("SESSION_ABSOLUTE_TTL", { infer: true }),
-          idleTtl: config.get("SESSION_IDLE_TTL", { infer: true }),
-          cookie: { secure: config.get("SESSION_COOKIE_SECURE", { infer: true }) },
-          trustedOrigins: config.get("CORS_ORIGINS", { infer: true }),
+          absoluteTtl: configService.get("SESSION_ABSOLUTE_TTL", { infer: true }),
+          idleTtl: configService.get("SESSION_IDLE_TTL", { infer: true }),
+          cookie: { secure: configService.get("SESSION_COOKIE_SECURE", { infer: true }) },
+          trustedOrigins: configService.get("CORS_ORIGINS", { infer: true }),
         },
       }),
     }),

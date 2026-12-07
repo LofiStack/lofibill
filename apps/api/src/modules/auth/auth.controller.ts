@@ -32,7 +32,7 @@ const STRICT = { default: { limit: 5, ttl: 60_000 } };
 @ApiTags("auth")
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly authService: AuthService) {}
 
   @Public()
   @Throttle(STRICT)
@@ -49,7 +49,7 @@ export class AuthController {
   @ApiForbiddenResponse({ description: "Posted from an origin that isn't trusted" })
   @ApiTooManyRequestsResponse({ description: "Too many attempts, see `Retry-After`" })
   async signIn(@Body({ schema: signInSchema }) body: SignIn): Promise<UserResponse> {
-    const user = await this.auth.signIn(body.email, body.password);
+    const user = await this.authService.signIn(body.email, body.password);
     if (!user) throw new UnauthorizedException("Invalid email or password");
     return toUserResponse(user);
   }
@@ -62,7 +62,7 @@ export class AuthController {
   @ApiNoContentResponse({ description: "Signed out" })
   @ApiUnauthorizedResponse({ description: "Not signed in" })
   signOut(): Promise<void> {
-    return this.auth.signOut();
+    return this.authService.signOut();
   }
 
   @Get("me")
@@ -94,6 +94,6 @@ export class AuthController {
     @CurrentUser() user: UserPublic,
     @Body({ schema: changePasswordSchema }) body: ChangePassword
   ): Promise<void> {
-    return this.auth.changePassword(user, body);
+    return this.authService.changePassword(user, body);
   }
 }

@@ -35,19 +35,19 @@ export class AccountService {
 
   constructor(
     private readonly accountRepository: AccountRepository,
-    private readonly tenants: TenantService,
-    private readonly killBill: KillBillClient,
-    private readonly db: DatabaseService
+    private readonly tenantService: TenantService,
+    private readonly killBillClient: KillBillClient,
+    private readonly databaseService: DatabaseService
   ) {}
 
   async create(tenantId: string, input: CreateAccount): Promise<AccountResponse> {
-    const tenant = await this.tenants.getKillBillCredentials(tenantId);
+    const tenant = await this.tenantService.getKillBillCredentials(tenantId);
     let killBillAccountId: string | undefined;
     try {
-      const account = await this.db.withTransaction(async (trx) => {
+      const account = await this.databaseService.withTransaction(async (trx) => {
         const row = await this.accountRepository.insert({ ...input, tenant_id: tenantId }, trx);
         // Our id goes in as the external key; we keep the id Kill Bill generates.
-        killBillAccountId = await this.killBill.create("/accounts", {
+        killBillAccountId = await this.killBillClient.create("/accounts", {
           tenant,
           body: {
             name: input.name,
@@ -98,15 +98,15 @@ export class AccountService {
   }
 
   async update(tenantId: string, id: string, changes: UpdateAccount): Promise<AccountResponse> {
-    const tenant = await this.tenants.getKillBillCredentials(tenantId);
+    const tenant = await this.tenantService.getKillBillCredentials(tenantId);
     try {
-      const account = await this.db.withTransaction(async (trx) => {
+      const account = await this.databaseService.withTransaction(async (trx) => {
         const current = await this.accountRepository.findByIdForUpdate(tenantId, id, trx);
         if (!current) throw new NotFoundException("Account not found");
         if (current.closed_at) throw new ConflictException("The account is closed");
         const updated = await this.accountRepository.update(tenantId, id, changes, trx);
         if (!updated) throw new NotFoundException("Account not found");
-        await this.killBill.request("PUT", `/accounts/${current.kill_bill_account_id}`, {
+        await this.killBillClient.request("PUT", `/accounts/${current.kill_bill_account_id}`, {
           tenant,
           body: {
             name: changes.name,
@@ -125,14 +125,14 @@ export class AccountService {
 
   /** Closes the account in Kill Bill and marks the row closed. Closing an already closed account is a no-op. */
   async close(tenantId: string, id: string): Promise<void> {
-    const tenant = await this.tenants.getKillBillCredentials(tenantId);
+    const tenant = await this.tenantService.getKillBillCredentials(tenantId);
     try {
-      await this.db.withTransaction(async (trx) => {
+      await this.databaseService.withTransaction(async (trx) => {
         const current = await this.accountRepository.findByIdForUpdate(tenantId, id, trx);
         if (!current) throw new NotFoundException("Account not found");
         if (current.closed_at) return;
         await this.accountRepository.update(tenantId, id, { closed_at: new Date() }, trx);
-        await this.killBill.request("DELETE", `/accounts/${current.kill_bill_account_id}`, {
+        await this.killBillClient.request("DELETE", `/accounts/${current.kill_bill_account_id}`, {
           tenant,
         });
       });

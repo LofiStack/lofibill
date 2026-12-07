@@ -10,10 +10,10 @@ const user = (status: UserPublic["status"]) => ({ id: "u1", status }) as UserPub
 
 describe("SessionAuth", () => {
   const userRepository = { findById: vi.fn() };
-  const registry = { registerProvider: vi.fn() };
+  const authenticationRegistry = { registerProvider: vi.fn() };
   const auth = new SessionAuth(
     userRepository as unknown as UserRepository,
-    registry as unknown as AuthenticationRegistry
+    authenticationRegistry as unknown as AuthenticationRegistry
   );
   const validate = (record: SessionRecord) =>
     (auth as unknown as { validate(r: SessionRecord): Promise<UserPublic | null> }).validate(
@@ -21,7 +21,7 @@ describe("SessionAuth", () => {
     );
 
   it("registers first in the provider chain", () => {
-    expect(registry.registerProvider).toHaveBeenCalledWith(auth, { order: 0 });
+    expect(authenticationRegistry.registerProvider).toHaveBeenCalledWith(auth, { order: 0 });
   });
 
   it("loads the user for an active account", async () => {

@@ -53,7 +53,7 @@ import { AccountService } from "./account.service.js";
 @ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants/:tenantId/accounts")
 export class AccountController {
-  constructor(private readonly accounts: AccountService) {}
+  constructor(private readonly accountService: AccountService) {}
 
   @Post()
   @Can(BillingPolicy, "write")
@@ -74,7 +74,7 @@ export class AccountController {
     @Body({ schema: createAccountSchema }) body: CreateAccount,
     @Res({ passthrough: true }) res: Response
   ): Promise<AccountResponse> {
-    const account = await this.accounts.create(tenantId, body);
+    const account = await this.accountService.create(tenantId, body);
     res.setHeader("Location", `/tenants/${tenantId}/accounts/${account.id}`);
     return account;
   }
@@ -88,7 +88,7 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Query({ schema: listAccountsQuerySchema }) query: ListAccountsQuery
   ): Promise<AccountListResponse> {
-    return this.accounts.list({ ...query, tenantId });
+    return this.accountService.list({ ...query, tenantId });
   }
 
   @Get(":id")
@@ -101,7 +101,7 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string
   ): Promise<AccountResponse> {
-    return this.accounts.findOne(tenantId, id);
+    return this.accountService.findOne(tenantId, id);
   }
 
   @Patch(":id")
@@ -121,7 +121,7 @@ export class AccountController {
     @Param("id", { schema: accountIdParamSchema }) id: string,
     @Body({ schema: updateAccountSchema }) body: UpdateAccount
   ): Promise<AccountResponse> {
-    return this.accounts.update(tenantId, id, body);
+    return this.accountService.update(tenantId, id, body);
   }
 
   @Delete(":id")
@@ -141,6 +141,6 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string
   ): Promise<void> {
-    return this.accounts.close(tenantId, id);
+    return this.accountService.close(tenantId, id);
   }
 }

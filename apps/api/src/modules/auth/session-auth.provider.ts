@@ -19,10 +19,10 @@ import "./auth.types.js";
 export class SessionAuth extends SessionCookieProvider<UserPublic> {
   constructor(
     private readonly userRepository: UserRepository,
-    registry: AuthenticationRegistry
+    authenticationRegistry: AuthenticationRegistry
   ) {
     super();
-    registry.registerProvider(this, { order: 0 });
+    authenticationRegistry.registerProvider(this, { order: 0 });
   }
 
   protected async validate(session: SessionRecord): Promise<UserPublic | null> {

@@ -35,14 +35,14 @@ return deleted`;
 @Injectable()
 export class RedisSessionStore implements SessionStore {
   constructor(
-    private readonly redis: RedisService,
-    storage: AuthenticationStorage
+    private readonly redisService: RedisService,
+    authenticationStorage: AuthenticationStorage
   ) {
-    storage.registerSource({ sessions: this });
+    authenticationStorage.registerSource({ sessions: this });
   }
 
   async getSession(id: string): Promise<SessionRecord | undefined> {
-    const fields = await this.redis.client.hgetall(SESSION_PREFIX + id);
+    const fields = await this.redisService.client.hgetall(SESSION_PREFIX + id);
     return parse(id, fields);
   }
 
@@ -51,7 +51,7 @@ export class RedisSessionStore implements SessionStore {
     const userKey = USER_SESSIONS_PREFIX + record.userId;
     const expiresAt = record.expiresAt.getTime();
     const ttl = Math.max(expiresAt - Date.now(), 0) + EXPIRY_GRACE_MS;
-    await this.redis.client
+    await this.redisService.client
       .multi()
       .hset(key, {
         userId: record.userId,
@@ -69,11 +69,11 @@ export class RedisSessionStore implements SessionStore {
   }
 
   async touchSession(id: string, lastActiveAt: Date): Promise<void> {
-    await this.redis.client.eval(TOUCH, 1, SESSION_PREFIX + id, lastActiveAt.getTime());
+    await this.redisService.client.eval(TOUCH, 1, SESSION_PREFIX + id, lastActiveAt.getTime());
   }
 
   async deleteSession(id: string): Promise<boolean> {
-    const deleted = await this.redis.client.eval(
+    const deleted = await this.redisService.client.eval(
       DELETE,
       1,
       SESSION_PREFIX + id,
@@ -85,9 +85,9 @@ export class RedisSessionStore implements SessionStore {
 
   async listUserSessions(userId: string): Promise<SessionRecord[]> {
     const userKey = USER_SESSIONS_PREFIX + userId;
-    const ids = await this.redis.client.smembers(userKey);
+    const ids = await this.redisService.client.smembers(userKey);
     if (ids.length === 0) return [];
-    const pipeline = this.redis.client.pipeline();
+    const pipeline = this.redisService.client.pipeline();
     for (const id of ids) pipeline.hgetall(SESSION_PREFIX + id);
     const results = (await pipeline.exec()) ?? [];
     const sessions: SessionRecord[] = [];
@@ -99,14 +99,14 @@ export class RedisSessionStore implements SessionStore {
       else expired.push(id);
     });
     // Sessions that expired on their own are still in the set: tidy it as we pass.
-    if (expired.length > 0) await this.redis.client.srem(userKey, ...expired);
+    if (expired.length > 0) await this.redisService.client.srem(userKey, ...expired);
     return sessions;
   }
 
   async deleteUserSessions(userId: string): Promise<void> {
     const userKey = USER_SESSIONS_PREFIX + userId;
-    const ids = await this.redis.client.smembers(userKey);
-    const multi = this.redis.client.multi();
+    const ids = await this.redisService.client.smembers(userKey);
+    const multi = this.redisService.client.multi();
     for (const id of ids) multi.del(SESSION_PREFIX + id);
     await multi.del(userKey).exec();
   }

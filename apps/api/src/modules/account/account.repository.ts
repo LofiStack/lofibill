@@ -15,9 +15,12 @@ export interface AccountFilter {
 /** Every query is scoped by `tenant_id`, so one tenant can never reach another's accounts. */
 @Injectable()
 export class AccountRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly databaseService: DatabaseService) {}
 
-  insert(account: AccountInsert, executor: Kysely<Database> = this.db.kysely): Promise<Account> {
+  insert(
+    account: AccountInsert,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<Account> {
     return executor.insertInto("account").values(account).returningAll().executeTakeFirstOrThrow();
   }
 
@@ -26,7 +29,7 @@ export class AccountRepository {
     tenantId: string,
     id: string,
     changes: AccountUpdate,
-    executor: Kysely<Database> = this.db.kysely
+    executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<Account | undefined> {
     return executor
       .updateTable("account")
@@ -53,7 +56,7 @@ export class AccountRepository {
   }
 
   findById(tenantId: string, id: string): Promise<Account | undefined> {
-    return this.db.kysely
+    return this.databaseService.kysely
       .selectFrom("account")
       .selectAll()
       .where("tenant_id", "=", tenantId)
@@ -63,7 +66,7 @@ export class AccountRepository {
 
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({ tenantId, limit, cursor }: AccountFilter): Promise<Account[]> {
-    let query = this.db.kysely
+    let query = this.databaseService.kysely
       .selectFrom("account")
       .selectAll()
       .where("tenant_id", "=", tenantId)

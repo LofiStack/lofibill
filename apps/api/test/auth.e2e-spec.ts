@@ -18,7 +18,7 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
   let app: NestExpressApplication;
   let db: DatabaseService;
   let server: ReturnType<NestExpressApplication["getHttpServer"]>;
-  const killBill = { create: vi.fn(async () => randomUUID()) };
+  const killBillClient = { create: vi.fn(async () => randomUUID()) };
 
   const cleanUp = async () => {
     await cleanUpStaff(db);
@@ -28,7 +28,7 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(KillBillClient)
-      .useValue(killBill)
+      .useValue(killBillClient)
       .overrideProvider(PasswordHasher)
       .useValue(hasher)
       .compile();

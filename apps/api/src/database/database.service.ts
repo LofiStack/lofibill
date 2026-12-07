@@ -19,8 +19,8 @@ export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
   /** The typed query builder. */
   readonly kysely: Kysely<Database>;
 
-  constructor(config: ConfigService<Env, true>) {
-    const connectionString = config.get("DATABASE_URL", { infer: true });
+  constructor(configService: ConfigService<Env, true>) {
+    const connectionString = configService.get("DATABASE_URL", { infer: true });
     this.target = describeDatabaseTarget(connectionString);
     this.pool = new Pool({
       connectionString,

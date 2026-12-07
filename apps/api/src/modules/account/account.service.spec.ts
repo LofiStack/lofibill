@@ -52,27 +52,27 @@ describe("AccountService", () => {
     findById: vi.fn(),
     list: vi.fn(),
   };
-  const tenants = { getKillBillCredentials: vi.fn() };
-  const killBill = { create: vi.fn(), request: vi.fn() };
+  const tenantService = { getKillBillCredentials: vi.fn() };
+  const killBillClient = { create: vi.fn(), request: vi.fn() };
   const db = { withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)) };
   const service = new AccountService(
     accountRepository as unknown as AccountRepository,
-    tenants as unknown as TenantService,
-    killBill as unknown as KillBillClient,
+    tenantService as unknown as TenantService,
+    killBillClient as unknown as KillBillClient,
     db as unknown as DatabaseService
   );
 
   beforeEach(() => {
     vi.resetAllMocks();
     db.withTransaction.mockImplementation((fn: (trx: unknown) => Promise<unknown>) => fn(trx));
-    tenants.getKillBillCredentials.mockResolvedValue(credentials);
+    tenantService.getKillBillCredentials.mockResolvedValue(credentials);
     accountRepository.insert.mockResolvedValue(row());
     accountRepository.update.mockResolvedValue(row({ kill_bill_account_id: KILL_BILL_ID }));
     accountRepository.findByIdForUpdate.mockResolvedValue(
       row({ kill_bill_account_id: KILL_BILL_ID })
     );
-    killBill.create.mockResolvedValue(KILL_BILL_ID);
-    killBill.request.mockResolvedValue(undefined);
+    killBillClient.create.mockResolvedValue(KILL_BILL_ID);
+    killBillClient.request.mockResolvedValue(undefined);
   });
 
   describe("create", () => {
@@ -83,12 +83,12 @@ describe("AccountService", () => {
         expect.objectContaining({ tenant_id: TENANT, email: "ada@example.com" }),
         trx
       );
-      expect(killBill.create).toHaveBeenCalledWith("/accounts", {
+      expect(killBillClient.create).toHaveBeenCalledWith("/accounts", {
         tenant: credentials,
         body: expect.objectContaining({ externalKey: ID, currency: "USD", name: "Ada" }),
       });
       expect(accountRepository.insert.mock.invocationCallOrder[0]).toBeLessThan(
-        killBill.create.mock.invocationCallOrder[0] ?? 0
+        killBillClient.create.mock.invocationCallOrder[0] ?? 0
       );
       expect(accountRepository.update).toHaveBeenCalledWith(
         TENANT,
@@ -109,7 +109,7 @@ describe("AccountService", () => {
     });
 
     it("404s for an unknown tenant without touching the database", async () => {
-      tenants.getKillBillCredentials.mockRejectedValue(new NotFoundException());
+      tenantService.getKillBillCredentials.mockRejectedValue(new NotFoundException());
       await expect(
         service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -121,11 +121,11 @@ describe("AccountService", () => {
       await expect(
         service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(killBill.create).not.toHaveBeenCalled();
+      expect(killBillClient.create).not.toHaveBeenCalled();
     });
 
     it("turns a Kill Bill rejection into a 502 without leaking its message", async () => {
-      killBill.create.mockRejectedValue(new KillBillError(500, "internals"));
+      killBillClient.create.mockRejectedValue(new KillBillError(500, "internals"));
       const error = await service
         .create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
         .catch((e: unknown) => e);
@@ -134,7 +134,9 @@ describe("AccountService", () => {
     });
 
     it("turns a timeout into a 504", async () => {
-      killBill.create.mockRejectedValue(Object.assign(new Error("t"), { name: "TimeoutError" }));
+      killBillClient.create.mockRejectedValue(
+        Object.assign(new Error("t"), { name: "TimeoutError" })
+      );
       await expect(
         service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
       ).rejects.toBeInstanceOf(GatewayTimeoutException);
@@ -186,7 +188,7 @@ describe("AccountService", () => {
         { name: "New", time_zone: "UTC" },
         trx
       );
-      expect(killBill.request).toHaveBeenCalledWith("PUT", `/accounts/${KILL_BILL_ID}`, {
+      expect(killBillClient.request).toHaveBeenCalledWith("PUT", `/accounts/${KILL_BILL_ID}`, {
         tenant: credentials,
         body: { name: "New", email: undefined, country: undefined, timeZone: "UTC" },
       });
@@ -198,7 +200,7 @@ describe("AccountService", () => {
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
         NotFoundException
       );
-      expect(killBill.request).not.toHaveBeenCalled();
+      expect(killBillClient.request).not.toHaveBeenCalled();
     });
 
     it("409s for a closed account", async () => {
@@ -206,7 +208,7 @@ describe("AccountService", () => {
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
         ConflictException
       );
-      expect(killBill.request).not.toHaveBeenCalled();
+      expect(killBillClient.request).not.toHaveBeenCalled();
     });
 
     it("turns a duplicate email into a 409", async () => {
@@ -217,7 +219,7 @@ describe("AccountService", () => {
     });
 
     it("turns a Kill Bill rejection into a 502", async () => {
-      killBill.request.mockRejectedValue(new KillBillError(400, "bad"));
+      killBillClient.request.mockRejectedValue(new KillBillError(400, "bad"));
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
         BadGatewayException
       );
@@ -233,7 +235,7 @@ describe("AccountService", () => {
         { closed_at: expect.any(Date) },
         trx
       );
-      expect(killBill.request).toHaveBeenCalledWith("DELETE", `/accounts/${KILL_BILL_ID}`, {
+      expect(killBillClient.request).toHaveBeenCalledWith("DELETE", `/accounts/${KILL_BILL_ID}`, {
         tenant: credentials,
       });
     });
@@ -241,7 +243,7 @@ describe("AccountService", () => {
     it("does nothing for an account that is already closed", async () => {
       accountRepository.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
       await service.close(TENANT, ID);
-      expect(killBill.request).not.toHaveBeenCalled();
+      expect(killBillClient.request).not.toHaveBeenCalled();
     });
 
     it("404s for an unknown account", async () => {
@@ -250,7 +252,7 @@ describe("AccountService", () => {
     });
 
     it("turns a Kill Bill rejection into a 502 so the row stays open", async () => {
-      killBill.request.mockRejectedValue(new KillBillError(500, "x"));
+      killBillClient.request.mockRejectedValue(new KillBillError(500, "x"));
       await expect(service.close(TENANT, ID)).rejects.toBeInstanceOf(BadGatewayException);
     });
   });

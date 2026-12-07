@@ -21,8 +21,8 @@ const VERSION = "v1";
 export class SecretCipher {
   private readonly key: Buffer;
 
-  constructor(config: ConfigService<Env, true>) {
-    this.key = Buffer.from(config.get("SECRETS_ENCRYPTION_KEY", { infer: true }), "base64");
+  constructor(configService: ConfigService<Env, true>) {
+    this.key = Buffer.from(configService.get("SECRETS_ENCRYPTION_KEY", { infer: true }), "base64");
   }
 
   encrypt(plaintext: string): string {

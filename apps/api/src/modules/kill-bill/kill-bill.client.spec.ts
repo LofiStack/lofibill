@@ -13,7 +13,10 @@ const settings = {
   KILLBILL_TIMEOUT_MS: 5000,
 };
 
-const config = { get: (key: keyof typeof settings) => settings[key] } as ConfigService<Env, true>;
+const configService = { get: (key: keyof typeof settings) => settings[key] } as ConfigService<
+  Env,
+  true
+>;
 const basicAuth = `Basic ${Buffer.from("admin:secret").toString("base64")}`;
 
 function json(body: unknown, status = 200) {
@@ -22,7 +25,7 @@ function json(body: unknown, status = 200) {
 
 describe("KillBillClient", () => {
   const fetchMock = vi.fn<typeof fetch>();
-  const client = new KillBillClient(config);
+  const client = new KillBillClient(configService);
 
   beforeEach(() => {
     fetchMock.mockReset();
