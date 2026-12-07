@@ -41,6 +41,15 @@ export class TenantRepository {
       .executeTakeFirstOrThrow();
   }
 
+  /** The one read that returns a tenant's Kill Bill credentials (the secret is still encrypted). */
+  findCredentials(id: string): Promise<{ api_key: string; api_secret: string } | undefined> {
+    return this.db.kysely
+      .selectFrom("tenant")
+      .select(["api_key", "api_secret"])
+      .where("id", "=", id)
+      .executeTakeFirst();
+  }
+
   findById(id: string): Promise<TenantPublic | undefined> {
     return this.db.kysely
       .selectFrom("tenant")

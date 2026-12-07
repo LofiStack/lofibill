@@ -11,5 +11,6 @@ import { TenantService } from "./tenant.service.js";
   imports: [KillBillModule, CryptoModule],
   controllers: [TenantController],
   providers: [TenantService, TenantRepository],
+  exports: [TenantService],
 })
 export class TenantModule {}

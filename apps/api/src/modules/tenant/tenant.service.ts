@@ -12,7 +12,7 @@ import {
 import { SecretCipher } from "@/crypto/secret-cipher.js";
 import { DatabaseService } from "@/database/database.service.js";
 import { isUniqueViolation } from "@/database/errors.js";
-import { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
+import { KillBillClient, type KillBillTenant } from "@/modules/kill-bill/kill-bill.client.js";
 import { KillBillError } from "@/modules/kill-bill/kill-bill.error.js";
 
 import {
@@ -77,6 +77,13 @@ export class TenantService {
     const tenant = await this.tenantRepository.findById(id);
     if (!tenant) throw new NotFoundException("Tenant not found");
     return toTenantResponse(tenant);
+  }
+
+  /** The tenant's decrypted Kill Bill credentials, for other modules to call Kill Bill on its behalf. */
+  async getKillBillCredentials(id: string): Promise<KillBillTenant> {
+    const credentials = await this.tenantRepository.findCredentials(id);
+    if (!credentials) throw new NotFoundException("Tenant not found");
+    return { apiKey: credentials.api_key, apiSecret: this.cipher.decrypt(credentials.api_secret) };
   }
 
   async list({ limit, ...filter }: ListTenantsQuery): Promise<TenantListResponse> {

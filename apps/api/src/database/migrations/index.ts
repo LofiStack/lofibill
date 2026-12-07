@@ -3,6 +3,7 @@ import type { MigrationProvider } from "kysely/migration";
 import * as createUserTable from "./2026-12-01T000000_create-user-table.js";
 import * as createTenantTable from "./2026-12-02T000000_create-tenant-table.js";
 import * as addTenantKillBillTenantId from "./2026-12-03T000000_add-tenant-kill-bill-tenant-id.js";
+import * as createAccountTable from "./2026-12-04T000000_create-account-table.js";
 
 /**
  * Registered statically (instead of scanning a folder) so migrations are type-checked, bundled by
@@ -15,6 +16,7 @@ export const migrationProvider: MigrationProvider = {
       "2026-12-01T000000_create-user-table": createUserTable,
       "2026-12-02T000000_create-tenant-table": createTenantTable,
       "2026-12-03T000000_add-tenant-kill-bill-tenant-id": addTenantKillBillTenantId,
+      "2026-12-04T000000_create-account-table": createAccountTable,
     };
   },
 };
