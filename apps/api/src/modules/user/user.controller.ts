@@ -1,5 +1,6 @@
 import type { Response } from "express";
 
+import { Can } from "@nestjs/authorization";
 import {
   Body,
   Controller,
@@ -15,13 +16,18 @@ import {
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+
+import { UserPolicy } from "@/modules/auth/policies/user.policy.js";
 
 import {
   type CreateUser,
@@ -39,11 +45,15 @@ import {
 import { UserService } from "./user.service.js";
 
 @ApiTags("users")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("users")
 export class UserController {
   constructor(private readonly users: UserService) {}
 
   @Post()
+  @Can(UserPolicy, "manage")
   @ApiOperation({
     summary: "Create a user",
     description: "`role` defaults to Viewer, `status` to Active and `email_verified` to false.",
@@ -61,6 +71,7 @@ export class UserController {
   }
 
   @Get()
+  @Can(UserPolicy, "read")
   @ApiOperation({ summary: "List users, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: userListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query" })
@@ -69,6 +80,7 @@ export class UserController {
   }
 
   @Get(":id")
+  @Can(UserPolicy, "read")
   @ApiOperation({ summary: "Get a user" })
   @ApiOkResponse({ standardSchema: userResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -78,6 +90,7 @@ export class UserController {
   }
 
   @Patch(":id")
+  @Can(UserPolicy, "manage")
   @ApiOperation({ summary: "Update some fields of a user" })
   @ApiOkResponse({ standardSchema: userResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id or body" })
@@ -91,6 +104,7 @@ export class UserController {
   }
 
   @Delete(":id")
+  @Can(UserPolicy, "manage")
   @HttpCode(204)
   @ApiOperation({ summary: "Delete a user" })
   @ApiNoContentResponse({ description: "Deleted" })

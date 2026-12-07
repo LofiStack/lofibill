@@ -7,7 +7,7 @@ Conventions for commits, TypeScript, API design, testing and security are in `do
 ## Layout
 
 - `apps/api`: NestJS 12 API (Vitest). Core features are in `src/modules/<feature>/` (e.g. `src/modules/user`); shared infrastructure (`config`, `logger`, `database`) is in `src/`. Has its own `AGENTS.md` with NestJS-specific guidance; read it before working there.
-- `apps/web`: Next.js 16 web app (App Router, Tailwind 4) on :3000. Has its own `AGENTS.md`; read it before working there. Talks to the API with cookie sessions, so the API's `CORS_ORIGINS` must list its origin. Not yet using `@lofibill/sdk`.
+- `apps/web`: Next.js 16 web app (App Router, Tailwind 4) on :3000. Has its own `AGENTS.md`; read it before working there. Talks to the API with cookie sessions, so the API's `CORS_ORIGINS` must list its origin. Not yet using `@lofibill/sdk`. Requests must include credentials (the session cookie).
 - `packages/contract` (`@lofibill/contract`): shared Zod schemas and inferred types. Built with `tsc` to `dist/`, and consumers import the built output, so run `pnpm -F @lofibill/contract build` after changing it. Not yet imported by the API.
 - `packages/sdk` (`@lofibill/sdk`): typed `fetch` client for the API, built on the contract schemas. Built with `tsc` to `dist/`; tests use Vitest with a fake `fetch`. Only `health.get()` exists so far, and the API has no `/health` route yet.
 - `packages/typescript-config`, `packages/biome-config`: shared tsconfig bases and Biome base config. Packages extend them by name (`@lofibill/typescript-config/base.json`, `@lofibill/biome-config/base`).
@@ -43,6 +43,15 @@ The Kill Bill services in `apps/api/compose.yml` are opt-in: `pnpm api docker:ki
 - The pre-commit hook (husky, then lint-staged) runs `biome check --write` on staged code/JSON/CSS and `prettier --write` on staged Markdown. Fix lint errors instead of bypassing the hook.
 - If Biome fails to resolve its config, editors silently ignore your overrides and apply defaults (this once caused unwanted `import type` rewrites). Run `pnpm lint` to see the real error.
 - Never `import type` a class that NestJS injects: the constructor type is needed at runtime for dependency injection.
+
+## Authentication and authorization
+
+- Staff sign in with `POST /auth/sign-in` and get an `HttpOnly` session cookie (`__Host-sid`, or `sid` when `SESSION_COOKIE_SECURE=false`), kept in Redis. `GET /auth/me`, `POST /auth/sign-out` and `POST /auth/password` are under `src/modules/auth`. The web app must send requests with `credentials: "include"`.
+- Every route needs a session unless it has `@Public()`, and every route must declare a check: `@Can(Policy, "ability")` or `@Can.Anyone()`. A route with neither answers 403. Policies are in `src/modules/auth/policies`: `UserPolicy` (SuperAdmin manages, all staff read) and `BillingPolicy` (SuperAdmin and Admin write, all staff read). Roles are read from the user row on every request, never from the session.
+- Passwords follow one Zod schema, `src/modules/auth/password.schema.ts` (8 to 128 characters, upper, lower and special character, not a common password, no email name). Use it wherever a password is set, never at sign-in.
+- Sign-in and password change are limited to 5 a minute per IP, everything else to 100. The counts are in process memory. `RATE_LIMIT_ENABLED=false` is for tests only.
+- API keys for the consumer layer are not built yet. They will be a second provider at order 1 in the same chain, and the principal type (`AuthenticationTypes["user"]` in `auth.types.ts`) will widen to a union then.
+- e2e tests sign in through `test/helpers/staff.ts` (`signInAs(app, role)` returns a signed-in supertest agent).
 
 ## API specifics
 

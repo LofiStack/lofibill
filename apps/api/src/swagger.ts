@@ -6,6 +6,7 @@ export function setupSwagger(app: INestApplication) {
     .setTitle("Lofibill API")
     .setDescription("Lofibill billing and subscription API")
     .setVersion("1.0")
+    .addCookieAuth("__Host-sid", undefined, "session")
     .build();
 
   SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, config));

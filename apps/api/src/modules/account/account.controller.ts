@@ -1,5 +1,6 @@
 import type { Response } from "express";
 
+import { Can } from "@nestjs/authorization";
 import {
   Body,
   Controller,
@@ -16,14 +17,19 @@ import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiGatewayTimeoutResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+
+import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
 
 import {
   type AccountListResponse,
@@ -42,11 +48,15 @@ import {
 import { AccountService } from "./account.service.js";
 
 @ApiTags("accounts")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants/:tenantId/accounts")
 export class AccountController {
   constructor(private readonly accounts: AccountService) {}
 
   @Post()
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Create an account",
     description: "Creates the account here and in Kill Bill.",
@@ -70,6 +80,7 @@ export class AccountController {
   }
 
   @Get()
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "List a tenant's accounts, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: accountListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query or id" })
@@ -81,6 +92,7 @@ export class AccountController {
   }
 
   @Get(":id")
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "Get an account" })
   @ApiOkResponse({ standardSchema: accountResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -93,6 +105,7 @@ export class AccountController {
   }
 
   @Patch(":id")
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Update an account",
     description: "The currency can't be changed. A closed account can't be updated.",
@@ -112,6 +125,7 @@ export class AccountController {
   }
 
   @Delete(":id")
+  @Can(BillingPolicy, "write")
   @HttpCode(204)
   @ApiOperation({
     summary: "Close an account",

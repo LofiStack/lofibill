@@ -68,6 +68,8 @@ export const envSchema = z
     SECRETS_ENCRYPTION_KEY: z.base64().refine((key) => Buffer.from(key, "base64").length === 32, {
       message: "must decode to exactly 32 bytes (generate one with `openssl rand -base64 32`)",
     }),
+    /** Off only in tests. Throttles sign-in hard and everything else at 100 requests a minute. */
+    RATE_LIMIT_ENABLED: z.stringbool().default(true),
     /** Longest a staff session lives, however active. */
     SESSION_ABSOLUTE_TTL: durationSchema("7d"),
     /** A staff session ends after this long without a request. */
@@ -91,6 +93,10 @@ export const envSchema = z
     /** Sent as `X-Killbill-CreatedBy`, which Kill Bill records in its audit log on every write. */
     KILLBILL_CREATED_BY: z.string().min(1).default("lofibill-api"),
     KILLBILL_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
+  })
+  .refine((env) => env.NODE_ENV !== "production" || env.RATE_LIMIT_ENABLED, {
+    path: ["RATE_LIMIT_ENABLED"],
+    message: "must be true in production",
   })
   .refine((env) => env.NODE_ENV !== "production" || env.SESSION_COOKIE_SECURE, {
     path: ["SESSION_COOKIE_SECURE"],

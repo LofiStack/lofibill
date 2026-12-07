@@ -1,17 +1,23 @@
 import type { Response } from "express";
 
+import { Can } from "@nestjs/authorization";
 import { Body, Controller, Get, Param, Post, Query, Res } from "@nestjs/common";
 import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiGatewayTimeoutResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+
+import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
 
 import {
   type CreateTenant,
@@ -27,11 +33,15 @@ import {
 import { TenantService } from "./tenant.service.js";
 
 @ApiTags("tenants")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants")
 export class TenantController {
   constructor(private readonly tenants: TenantService) {}
 
   @Post()
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Create a tenant",
     description:
@@ -52,6 +62,7 @@ export class TenantController {
   }
 
   @Get()
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "List tenants, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: tenantListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query" })
@@ -62,6 +73,7 @@ export class TenantController {
   }
 
   @Get(":id")
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "Get a tenant" })
   @ApiOkResponse({ standardSchema: tenantResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })

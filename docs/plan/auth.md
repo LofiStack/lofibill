@@ -42,7 +42,11 @@ Two policies, as providers in their feature modules: `UserPolicy` and `BillingPo
 
 ## Progress
 
-Steps 1 to 3 are built (uncommitted): password policy, credentials service, `SessionAuth`. `AuthModule` isn't imported by `AppModule` yet, because it needs `AuthenticationModule.forRoot` from step 6. Step 1 added no `@nestjs/throttler` yet (step 5).
+Steps 1 to 10 are built. Remaining gaps, none of them blocking:
+
+- Sign-in is limited per IP only. Credential stuffing against one account from many IPs isn't limited per account yet, and the counts are in process memory (each API instance keeps its own).
+- A SuperAdmin can suspend, demote or delete themselves, including the last SuperAdmin. Nothing prevents that yet.
+- The `web` app doesn't call the API yet: its sign-in page and cookie forwarding are still to build.
 
 ## Steps
 
