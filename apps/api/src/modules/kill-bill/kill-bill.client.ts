@@ -32,11 +32,11 @@ export class KillBillClient {
   private readonly createdBy: string;
   private readonly timeoutMs: number;
 
-  constructor(config: ConfigService<Env, true>) {
-    this.baseUrl = config.get("KILLBILL_URL", { infer: true });
-    this.createdBy = config.get("KILLBILL_CREATED_BY", { infer: true });
-    this.timeoutMs = config.get("KILLBILL_TIMEOUT_MS", { infer: true });
-    const credentials = `${config.get("KILLBILL_USERNAME", { infer: true })}:${config.get("KILLBILL_PASSWORD", { infer: true })}`;
+  constructor(configService: ConfigService<Env, true>) {
+    this.baseUrl = configService.get("KILLBILL_URL", { infer: true });
+    this.createdBy = configService.get("KILLBILL_CREATED_BY", { infer: true });
+    this.timeoutMs = configService.get("KILLBILL_TIMEOUT_MS", { infer: true });
+    const credentials = `${configService.get("KILLBILL_USERNAME", { infer: true })}:${configService.get("KILLBILL_PASSWORD", { infer: true })}`;
     this.authorization = `Basic ${Buffer.from(credentials).toString("base64")}`;
   }
 

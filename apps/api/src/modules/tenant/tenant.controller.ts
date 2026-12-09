@@ -1,17 +1,23 @@
 import type { Response } from "express";
 
+import { Can } from "@nestjs/authorization";
 import { Body, Controller, Get, Param, Post, Query, Res } from "@nestjs/common";
 import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiGatewayTimeoutResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+
+import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
 
 import {
   type CreateTenant,
@@ -27,11 +33,15 @@ import {
 import { TenantService } from "./tenant.service.js";
 
 @ApiTags("tenants")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants")
 export class TenantController {
-  constructor(private readonly tenants: TenantService) {}
+  constructor(private readonly tenantService: TenantService) {}
 
   @Post()
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Create a tenant",
     description:
@@ -46,27 +56,29 @@ export class TenantController {
     @Body({ schema: createTenantSchema }) body: CreateTenant,
     @Res({ passthrough: true }) res: Response
   ): Promise<TenantResponse> {
-    const tenant = await this.tenants.create(body);
+    const tenant = await this.tenantService.create(body);
     res.setHeader("Location", `/tenants/${tenant.id}`);
     return tenant;
   }
 
   @Get()
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "List tenants, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: tenantListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query" })
   list(
     @Query({ schema: listTenantsQuerySchema }) query: ListTenantsQuery
   ): Promise<TenantListResponse> {
-    return this.tenants.list(query);
+    return this.tenantService.list(query);
   }
 
   @Get(":id")
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "Get a tenant" })
   @ApiOkResponse({ standardSchema: tenantResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such tenant" })
   findOne(@Param("id", { schema: tenantIdSchema }) id: string): Promise<TenantResponse> {
-    return this.tenants.findOne(id);
+    return this.tenantService.findOne(id);
   }
 }

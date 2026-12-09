@@ -19,7 +19,7 @@ const EMAIL_CONSTRAINT = "user_email_key";
 @Injectable()
 export class UserService {
   constructor(
-    private readonly users: UserRepository,
+    private readonly userRepository: UserRepository,
     private readonly passwordHasher: PasswordHasher
   ) {}
 
@@ -32,14 +32,14 @@ export class UserService {
   }
 
   async findOne(id: string): Promise<UserResponse> {
-    const user = await this.users.findById(id);
+    const user = await this.userRepository.findById(id);
     if (!user) throw new NotFoundException("User not found");
     return toUserResponse(user);
   }
 
   async list({ limit, ...filter }: ListUsersQuery): Promise<UserListResponse> {
     // One extra row tells us whether another page exists without a second count query.
-    const rows = await this.users.list({ ...filter, limit: limit + 1 });
+    const rows = await this.userRepository.list({ ...filter, limit: limit + 1 });
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
@@ -54,7 +54,7 @@ export class UserService {
 
     let user: Awaited<ReturnType<UserRepository["update"]>>;
     try {
-      user = await this.users.update(id, changes);
+      user = await this.userRepository.update(id, changes);
     } catch (error) {
       throw toConflictIfDuplicateEmail(error);
     }
@@ -63,12 +63,12 @@ export class UserService {
   }
 
   async remove(id: string): Promise<void> {
-    if (!(await this.users.delete(id))) throw new NotFoundException("User not found");
+    if (!(await this.userRepository.delete(id))) throw new NotFoundException("User not found");
   }
 
   private async insertOrConflict(user: Parameters<UserRepository["insert"]>[0]) {
     try {
-      return await this.users.insert(user);
+      return await this.userRepository.insert(user);
     } catch (error) {
       throw toConflictIfDuplicateEmail(error);
     }

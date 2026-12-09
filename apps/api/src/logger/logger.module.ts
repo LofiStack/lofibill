@@ -11,12 +11,12 @@ import { buildPinoOptions } from "./pino-options.js";
   imports: [
     LoggerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
+      useFactory: (configService: ConfigService<Env, true>) => ({
         // The request middleware is mounted early by configureApp(), so Nest reuses it for context.
         useExisting: true as const,
         pinoHttp: buildPinoOptions({
-          NODE_ENV: config.get("NODE_ENV", { infer: true }),
-          LOG_LEVEL: config.get("LOG_LEVEL", { infer: true }),
+          NODE_ENV: configService.get("NODE_ENV", { infer: true }),
+          LOG_LEVEL: configService.get("LOG_LEVEL", { infer: true }),
         }),
       }),
     }),

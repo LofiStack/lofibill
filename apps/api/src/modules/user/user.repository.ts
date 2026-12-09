@@ -28,9 +28,12 @@ export interface UserFilter {
 
 @Injectable()
 export class UserRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly databaseService: DatabaseService) {}
 
-  insert(user: UserInsert, executor: Kysely<Database> = this.db.kysely): Promise<UserPublic> {
+  insert(
+    user: UserInsert,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<UserPublic> {
     return executor
       .insertInto("user")
       .values(user)
@@ -39,16 +42,34 @@ export class UserRepository {
   }
 
   findById(id: string): Promise<UserPublic | undefined> {
-    return this.db.kysely
+    return this.databaseService.kysely
       .selectFrom("user")
       .select(PUBLIC_COLUMNS)
       .where("id", "=", id)
       .executeTakeFirst();
   }
 
+  /** The one read that returns the password hash, for sign-in. Never pass the hash further than the credentials check. */
+  async findCredentials(
+    email: string
+  ): Promise<{ user: UserPublic; passwordHash: string } | undefined> {
+    const row = await this.databaseService.kysely
+      .selectFrom("user")
+      .select([...PUBLIC_COLUMNS, "password"])
+      .where("email", "=", email)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const { password, ...user } = row;
+    return { user, passwordHash: password };
+  }
+
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({ limit, cursor, role, status }: UserFilter): Promise<UserPublic[]> {
-    let query = this.db.kysely.selectFrom("user").select(PUBLIC_COLUMNS).orderBy("id").limit(limit);
+    let query = this.databaseService.kysely
+      .selectFrom("user")
+      .select(PUBLIC_COLUMNS)
+      .orderBy("id")
+      .limit(limit);
     if (cursor) query = query.where("id", ">", cursor);
     if (role) query = query.where("role", "=", role);
     if (status) query = query.where("status", "=", status);
@@ -56,7 +77,7 @@ export class UserRepository {
   }
 
   update(id: string, changes: UserUpdate): Promise<UserPublic | undefined> {
-    return this.db.kysely
+    return this.databaseService.kysely
       .updateTable("user")
       .set(changes)
       .where("id", "=", id)
@@ -66,7 +87,10 @@ export class UserRepository {
 
   /** True when a row was deleted. */
   async delete(id: string): Promise<boolean> {
-    const result = await this.db.kysely.deleteFrom("user").where("id", "=", id).executeTakeFirst();
+    const result = await this.databaseService.kysely
+      .deleteFrom("user")
+      .where("id", "=", id)
+      .executeTakeFirst();
     return result.numDeletedRows > 0n;
   }
 }

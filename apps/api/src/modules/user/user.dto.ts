@@ -1,35 +1,38 @@
 import { z } from "zod";
 
 import { USER_ROLES, USER_STATUSES, type UserPublic } from "@/database/types/user.table.js";
+import { passwordMustNotContainEmail, passwordSchema } from "@/modules/auth/password.schema.js";
 
 const MAX_PAGE_SIZE = 100;
 
 const roleSchema = z.enum(USER_ROLES);
 const statusSchema = z.enum(USER_STATUSES);
 
-export const createUserSchema = z
-  .strictObject({
-    name: z.string().trim().min(1).max(200).meta({ example: "Ada Lovelace" }),
-    // Trim and lowercase first: the table's CHECK rejects an email that isn't lowercase.
-    email: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(z.email())
-      .meta({ description: "Stored lowercase.", example: "ada@example.com" }),
-    // The hasher refuses anything over 4 KiB; 128 characters is plenty and keeps hashing cheap.
-    password: z.string().min(8).max(128).meta({ description: "Stored hashed, never returned." }),
-    role: roleSchema.optional(),
-    status: statusSchema.optional(),
-    email_verified: z.boolean().optional(),
-  })
+const userFields = z.strictObject({
+  name: z.string().trim().min(1).max(200).meta({ example: "Ada Lovelace" }),
+  // Trim and lowercase first: the table's CHECK rejects an email that isn't lowercase.
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.email())
+    .meta({ description: "Stored lowercase.", example: "ada@example.com" }),
+  password: passwordSchema,
+  role: roleSchema.optional(),
+  status: statusSchema.optional(),
+  email_verified: z.boolean().optional(),
+});
+
+export const createUserSchema = userFields
+  .check(passwordMustNotContainEmail)
   .meta({ id: "CreateUser" });
 export type CreateUser = z.infer<typeof createUserSchema>;
 
-// Derived from the create schema so the two can't drift. `.partial()` keeps the strictness and the
+// Derived from the same fields so the two can't drift. `.partial()` keeps the strictness and the
 // rules, but not the `id`, so it gets its own.
-export const updateUserSchema = createUserSchema
+export const updateUserSchema = userFields
   .partial()
+  .check(passwordMustNotContainEmail)
   .refine((body) => Object.keys(body).length > 0, { message: "Send at least one field to update" })
   .meta({ id: "UpdateUser" });
 export type UpdateUser = z.infer<typeof updateUserSchema>;

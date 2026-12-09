@@ -32,9 +32,9 @@ export class TenantService {
 
   constructor(
     private readonly tenantRepository: TenantRepository,
-    private readonly killBill: KillBillClient,
-    private readonly cipher: SecretCipher,
-    private readonly db: DatabaseService
+    private readonly killBillClient: KillBillClient,
+    private readonly secretCipher: SecretCipher,
+    private readonly databaseService: DatabaseService
   ) {}
 
   /**
@@ -48,14 +48,14 @@ export class TenantService {
     let createdInKillBill: { id: string; killBillTenantId: string } | undefined;
 
     try {
-      const tenant = await this.db.withTransaction(async (trx) => {
+      const tenant = await this.databaseService.withTransaction(async (trx) => {
         const row = await this.tenantRepository.insert(
-          { name, api_key: apiKey, api_secret: this.cipher.encrypt(apiSecret) },
+          { name, api_key: apiKey, api_secret: this.secretCipher.encrypt(apiSecret) },
           trx
         );
         // Kill Bill ignores an id we send, so our id goes in as the external key and we keep the id it
         // generates: either side can now find the other.
-        const killBillTenantId = await this.killBill.create("/tenants", {
+        const killBillTenantId = await this.killBillClient.create("/tenants", {
           body: { apiKey, apiSecret, externalKey: row.id },
         });
         createdInKillBill = { id: row.id, killBillTenantId };
@@ -83,7 +83,10 @@ export class TenantService {
   async getKillBillCredentials(id: string): Promise<KillBillTenant> {
     const credentials = await this.tenantRepository.findCredentials(id);
     if (!credentials) throw new NotFoundException("Tenant not found");
-    return { apiKey: credentials.api_key, apiSecret: this.cipher.decrypt(credentials.api_secret) };
+    return {
+      apiKey: credentials.api_key,
+      apiSecret: this.secretCipher.decrypt(credentials.api_secret),
+    };
   }
 
   async list({ limit, ...filter }: ListTenantsQuery): Promise<TenantListResponse> {

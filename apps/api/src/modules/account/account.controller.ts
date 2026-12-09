@@ -1,5 +1,6 @@
 import type { Response } from "express";
 
+import { Can } from "@nestjs/authorization";
 import {
   Body,
   Controller,
@@ -16,14 +17,19 @@ import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiGatewayTimeoutResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+
+import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
 
 import {
   type AccountListResponse,
@@ -42,11 +48,15 @@ import {
 import { AccountService } from "./account.service.js";
 
 @ApiTags("accounts")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
 @Controller("tenants/:tenantId/accounts")
 export class AccountController {
-  constructor(private readonly accounts: AccountService) {}
+  constructor(private readonly accountService: AccountService) {}
 
   @Post()
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Create an account",
     description: "Creates the account here and in Kill Bill.",
@@ -64,12 +74,13 @@ export class AccountController {
     @Body({ schema: createAccountSchema }) body: CreateAccount,
     @Res({ passthrough: true }) res: Response
   ): Promise<AccountResponse> {
-    const account = await this.accounts.create(tenantId, body);
+    const account = await this.accountService.create(tenantId, body);
     res.setHeader("Location", `/tenants/${tenantId}/accounts/${account.id}`);
     return account;
   }
 
   @Get()
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "List a tenant's accounts, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: accountListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query or id" })
@@ -77,10 +88,11 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Query({ schema: listAccountsQuerySchema }) query: ListAccountsQuery
   ): Promise<AccountListResponse> {
-    return this.accounts.list({ ...query, tenantId });
+    return this.accountService.list({ ...query, tenantId });
   }
 
   @Get(":id")
+  @Can(BillingPolicy, "read")
   @ApiOperation({ summary: "Get an account" })
   @ApiOkResponse({ standardSchema: accountResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -89,10 +101,11 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string
   ): Promise<AccountResponse> {
-    return this.accounts.findOne(tenantId, id);
+    return this.accountService.findOne(tenantId, id);
   }
 
   @Patch(":id")
+  @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Update an account",
     description: "The currency can't be changed. A closed account can't be updated.",
@@ -108,10 +121,11 @@ export class AccountController {
     @Param("id", { schema: accountIdParamSchema }) id: string,
     @Body({ schema: updateAccountSchema }) body: UpdateAccount
   ): Promise<AccountResponse> {
-    return this.accounts.update(tenantId, id, body);
+    return this.accountService.update(tenantId, id, body);
   }
 
   @Delete(":id")
+  @Can(BillingPolicy, "write")
   @HttpCode(204)
   @ApiOperation({
     summary: "Close an account",
@@ -127,6 +141,6 @@ export class AccountController {
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string
   ): Promise<void> {
-    return this.accounts.close(tenantId, id);
+    return this.accountService.close(tenantId, id);
   }
 }

@@ -17,9 +17,12 @@ export interface TenantFilter {
 
 @Injectable()
 export class TenantRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly databaseService: DatabaseService) {}
 
-  insert(tenant: TenantInsert, executor: Kysely<Database> = this.db.kysely): Promise<TenantPublic> {
+  insert(
+    tenant: TenantInsert,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<TenantPublic> {
     return executor
       .insertInto("tenant")
       .values(tenant)
@@ -31,7 +34,7 @@ export class TenantRepository {
   setKillBillTenantId(
     id: string,
     killBillTenantId: string,
-    executor: Kysely<Database> = this.db.kysely
+    executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<TenantPublic> {
     return executor
       .updateTable("tenant")
@@ -43,7 +46,7 @@ export class TenantRepository {
 
   /** The one read that returns a tenant's Kill Bill credentials (the secret is still encrypted). */
   findCredentials(id: string): Promise<{ api_key: string; api_secret: string } | undefined> {
-    return this.db.kysely
+    return this.databaseService.kysely
       .selectFrom("tenant")
       .select(["api_key", "api_secret"])
       .where("id", "=", id)
@@ -51,7 +54,7 @@ export class TenantRepository {
   }
 
   findById(id: string): Promise<TenantPublic | undefined> {
-    return this.db.kysely
+    return this.databaseService.kysely
       .selectFrom("tenant")
       .select(PUBLIC_COLUMNS)
       .where("id", "=", id)
@@ -60,7 +63,7 @@ export class TenantRepository {
 
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({ limit, cursor }: TenantFilter): Promise<TenantPublic[]> {
-    let query = this.db.kysely
+    let query = this.databaseService.kysely
       .selectFrom("tenant")
       .select(PUBLIC_COLUMNS)
       .orderBy("id")

@@ -20,12 +20,12 @@ async function main() {
     logger: ["error", "warn"],
   });
   try {
-    const config = app.get<ConfigService<Env, true>>(ConfigService);
+    const configService = app.get<ConfigService<Env, true>>(ConfigService);
     const env = {
-      NODE_ENV: config.get("NODE_ENV", { infer: true }),
-      SEED_SUPERADMIN_NAME: config.get("SEED_SUPERADMIN_NAME", { infer: true }),
-      SEED_SUPERADMIN_EMAIL: config.get("SEED_SUPERADMIN_EMAIL", { infer: true }),
-      SEED_SUPERADMIN_PASSWORD: config.get("SEED_SUPERADMIN_PASSWORD", { infer: true }),
+      NODE_ENV: configService.get("NODE_ENV", { infer: true }),
+      SEED_SUPERADMIN_NAME: configService.get("SEED_SUPERADMIN_NAME", { infer: true }),
+      SEED_SUPERADMIN_EMAIL: configService.get("SEED_SUPERADMIN_EMAIL", { infer: true }),
+      SEED_SUPERADMIN_PASSWORD: configService.get("SEED_SUPERADMIN_PASSWORD", { infer: true }),
     };
     assertSeedCredentialsAreSafe(env);
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import request from "supertest";
 
+import { PasswordHasher } from "@nestjs/authentication";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 
@@ -11,6 +11,8 @@ import { DatabaseService } from "@/database/database.service.js";
 import { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
 import { KillBillError } from "@/modules/kill-bill/kill-bill.error.js";
 
+import { type Agent, cleanUpStaff, hasher, signInAs } from "./helpers/staff.js";
+
 // Every tenant this suite creates is named with this prefix, so leftovers from a crashed run are cleaned up.
 const PREFIX = "tenants-e2e-";
 const name = () => `${PREFIX}${randomUUID()}`;
@@ -18,36 +20,41 @@ const name = () => `${PREFIX}${randomUUID()}`;
 describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", () => {
   let app: NestExpressApplication;
   let db: DatabaseService;
-  let cipher: SecretCipher;
-  let server: ReturnType<NestExpressApplication["getHttpServer"]>;
+  let secretCipher: SecretCipher;
+  let superAdmin: Agent;
   // Kill Bill is the edge of the system, so it is faked; Postgres is real.
-  const killBill = { create: vi.fn() };
+  const killBillClient = { create: vi.fn() };
 
   const cleanUp = () =>
     db.kysely.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
   const create = async (tenantName = name()) =>
-    (await request(server).post("/tenants").send({ name: tenantName }).expect(201)).body;
+    (await superAdmin.post("/tenants").send({ name: tenantName }).expect(201)).body;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(KillBillClient)
-      .useValue(killBill)
+      .useValue(killBillClient)
+      // The same cheap hasher the test users' passwords were made with.
+      .overrideProvider(PasswordHasher)
+      .useValue(hasher)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configureApp(app);
     await app.init();
-    server = app.getHttpServer();
     db = app.get(DatabaseService);
-    cipher = app.get(SecretCipher);
+    await cleanUpStaff(db);
+    superAdmin = (await signInAs(app, "SuperAdmin")).agent;
+    secretCipher = app.get(SecretCipher);
     await cleanUp();
   });
 
   beforeEach(() => {
     // Like Kill Bill, hand back a new id of its own choosing for every tenant.
-    killBill.create.mockReset().mockImplementation(async () => randomUUID());
+    killBillClient.create.mockReset().mockImplementation(async () => randomUUID());
   });
 
   afterAll(async () => {
+    await cleanUpStaff(db);
     await cleanUp();
     await app.close();
   });
@@ -56,7 +63,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("creates the tenant: 201, Location, and no credentials in the body", async () => {
       const tenantName = name();
 
-      const res = await request(server)
+      const res = await superAdmin
         .post("/tenants")
         .send({ name: `  ${tenantName} ` })
         .expect(201);
@@ -78,10 +85,10 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         .selectAll()
         .where("id", "=", tenant.id)
         .executeTakeFirstOrThrow();
-      expect(killBill.create).toHaveBeenCalledWith("/tenants", {
+      expect(killBillClient.create).toHaveBeenCalledWith("/tenants", {
         body: {
           apiKey: row.api_key,
-          apiSecret: cipher.decrypt(row.api_secret),
+          apiSecret: secretCipher.decrypt(row.api_secret),
           externalKey: tenant.id,
         },
       });
@@ -95,7 +102,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         .select("kill_bill_tenant_id")
         .where("id", "=", tenant.id)
         .executeTakeFirstOrThrow();
-      expect(row.kill_bill_tenant_id).toBe(await killBill.create.mock.results[0]?.value);
+      expect(row.kill_bill_tenant_id).toBe(await killBillClient.create.mock.results[0]?.value);
       expect(row.kill_bill_tenant_id).not.toBe(tenant.id);
       expect(tenant).not.toHaveProperty("kill_bill_tenant_id");
     });
@@ -108,7 +115,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         .select("api_secret")
         .where("id", "=", tenant.id)
         .executeTakeFirstOrThrow();
-      const sentSecret = killBill.create.mock.calls[0]?.[1].body.apiSecret;
+      const sentSecret = killBillClient.create.mock.calls[0]?.[1].body.apiSecret;
       expect(row.api_secret).toMatch(/^v1:/);
       expect(row.api_secret).not.toContain(sentSecret);
     });
@@ -116,18 +123,18 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("returns 409 for a duplicate name and does not call Kill Bill again", async () => {
       const tenantName = name();
       await create(tenantName);
-      killBill.create.mockClear();
+      killBillClient.create.mockClear();
 
-      await request(server).post("/tenants").send({ name: tenantName }).expect(409);
+      await superAdmin.post("/tenants").send({ name: tenantName }).expect(409);
 
-      expect(killBill.create).not.toHaveBeenCalled();
+      expect(killBillClient.create).not.toHaveBeenCalled();
     });
 
     it("rolls the row back and returns 502 when Kill Bill fails", async () => {
-      killBill.create.mockRejectedValue(new KillBillError(500, "boom"));
+      killBillClient.create.mockRejectedValue(new KillBillError(500, "boom"));
       const tenantName = name();
 
-      await request(server).post("/tenants").send({ name: tenantName }).expect(502);
+      await superAdmin.post("/tenants").send({ name: tenantName }).expect(502);
 
       const rows = await db.kysely
         .selectFrom("tenant")
@@ -140,8 +147,8 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it.each([{}, { name: "" }, { name: "x", api_key: "mine" }])(
       "returns 400 for %j",
       async (body) => {
-        await request(server).post("/tenants").send(body).expect(400);
-        expect(killBill.create).not.toHaveBeenCalled();
+        await superAdmin.post("/tenants").send(body).expect(400);
+        expect(killBillClient.create).not.toHaveBeenCalled();
       }
     );
   });
@@ -150,14 +157,14 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("returns the tenant", async () => {
       const tenant = await create();
 
-      const res = await request(server).get(`/tenants/${tenant.id}`).expect(200);
+      const res = await superAdmin.get(`/tenants/${tenant.id}`).expect(200);
 
       expect(res.body).toEqual(tenant);
     });
 
     it("returns 404 for an unknown id and 400 for a malformed one", async () => {
-      await request(server).get(`/tenants/${randomUUID()}`).expect(404);
-      await request(server).get("/tenants/not-a-uuid").expect(400);
+      await superAdmin.get(`/tenants/${randomUUID()}`).expect(404);
+      await superAdmin.get("/tenants/not-a-uuid").expect(400);
     });
   });
 
@@ -165,29 +172,27 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("pages through tenants oldest first with a cursor", async () => {
       const created = [await create(), await create(), await create()];
 
-      const first = await request(server).get("/tenants?limit=100").expect(200);
+      const first = await superAdmin.get("/tenants?limit=100").expect(200);
       const ids: string[] = first.body.data.map((tenant: { id: string }) => tenant.id);
       // Ours are in creation order among whatever else is in the table.
       expect(ids.filter((id) => created.some((tenant) => tenant.id === id))).toEqual(
         created.map((tenant) => tenant.id)
       );
 
-      const page = await request(server)
-        .get(`/tenants?limit=1&cursor=${created[0].id}`)
-        .expect(200);
+      const page = await superAdmin.get(`/tenants?limit=1&cursor=${created[0].id}`).expect(200);
       expect(page.body.data).toHaveLength(1);
       expect(page.body.data[0].id > created[0].id).toBe(true);
       expect(page.body.next_cursor).toBe(page.body.data[0].id);
     });
 
     it("returns 400 for an invalid limit", async () => {
-      await request(server).get("/tenants?limit=0").expect(400);
+      await superAdmin.get("/tenants?limit=0").expect(400);
     });
 
     it("never includes credentials", async () => {
       await create();
 
-      const res = await request(server).get("/tenants?limit=100").expect(200);
+      const res = await superAdmin.get("/tenants?limit=100").expect(200);
 
       expect(JSON.stringify(res.body)).not.toMatch(/api_key|api_secret|lb_/);
     });
