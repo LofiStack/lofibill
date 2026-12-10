@@ -19,15 +19,17 @@ const NAME_CONSTRAINT = "tenant_name_key";
 export class TenantService {
   constructor(private readonly tenantRepository: TenantRepository) {}
 
-  /** Generates the tenant's API key and stores only its hash. The plain key is returned this once. */
+  /** Generates the tenant's live and sandbox API keys and stores only their hashes. The plain keys are returned this once. */
   async create({ name }: CreateTenant): Promise<TenantCreatedResponse> {
-    const apiKey = generateApiKey();
+    const apiKey = generateApiKey("live");
+    const sandboxApiKey = generateApiKey("sandbox");
     try {
       const tenant = await this.tenantRepository.insert({
         name,
         api_key_hash: hashApiKey(apiKey),
+        sandbox_api_key_hash: hashApiKey(sandboxApiKey),
       });
-      return { ...toTenantResponse(tenant), api_key: apiKey };
+      return { ...toTenantResponse(tenant), api_key: apiKey, sandbox_api_key: sandboxApiKey };
     } catch (error) {
       if (isUniqueViolation(error, NAME_CONSTRAINT)) {
         throw new ConflictException("A tenant with this name already exists");

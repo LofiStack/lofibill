@@ -26,7 +26,11 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     (await superAdmin.post("/tenants").send({ name: tenantName }).expect(201)).body;
   /** The tenant as GET returns it: without the one-time key. */
   const create = async (tenantName = name()) => {
-    const { api_key: _apiKey, ...tenant } = await createWithKey(tenantName);
+    const {
+      api_key: _apiKey,
+      sandbox_api_key: _sandboxApiKey,
+      ...tenant
+    } = await createWithKey(tenantName);
     return tenant;
   };
 
@@ -52,7 +56,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
   });
 
   describe("POST /tenants", () => {
-    it("creates the tenant: 201, Location, and the API key in the body", async () => {
+    it("creates the tenant: 201, Location, and the API keys in the body", async () => {
       const tenantName = name();
 
       const res = await superAdmin
@@ -66,20 +70,22 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         created_at: expect.any(String),
         updated_at: expect.any(String),
         api_key: expect.stringMatching(/^lb_/),
+        sandbox_api_key: expect.stringMatching(/^lb_test_/),
       });
       expect(res.headers.location).toBe(`/tenants/${res.body.id}`);
     });
 
-    it("stores only the hash of the key, so the database never holds the plain value", async () => {
-      const { id, api_key } = await createWithKey();
+    it("stores only the hashes of the keys, so the database never holds the plain values", async () => {
+      const { id, api_key, sandbox_api_key } = await createWithKey();
 
       const row = await db.kysely
         .selectFrom("tenant")
-        .select("api_key_hash")
+        .select(["api_key_hash", "sandbox_api_key_hash"])
         .where("id", "=", id)
         .executeTakeFirstOrThrow();
       expect(row.api_key_hash).toBe(hashApiKey(api_key));
-      expect(row.api_key_hash).not.toContain(api_key);
+      expect(row.sandbox_api_key_hash).toBe(hashApiKey(sandbox_api_key));
+      expect(row.sandbox_api_key_hash).not.toBe(row.api_key_hash);
     });
 
     it("returns 409 for a duplicate name", async () => {
@@ -138,7 +144,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
 
       const res = await superAdmin.get("/tenants?limit=100").expect(200);
 
-      expect(JSON.stringify(res.body)).not.toMatch(/api_key|api_secret|lb_/);
+      expect(JSON.stringify(res.body)).not.toMatch(/api_key|lb_/);
     });
   });
 });

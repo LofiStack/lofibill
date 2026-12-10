@@ -11,12 +11,17 @@ export interface TenantTable {
   name: string;
   /** SHA-256 (hex) of the tenant's API key. Unique. The plain key is never stored. */
   api_key_hash: string;
+  /**
+   * SHA-256 (hex) of the tenant's sandbox API key. Unique. The plain key is never stored. Null only
+   * for tenants that predate the column.
+   */
+  sandbox_api_key_hash: string | null;
   created_at: Generated<Date>;
   /** Maintained by a database trigger on every update, so it can't be written. */
   updated_at: GeneratedAlways<Date>;
 }
 
 export type Tenant = Selectable<TenantTable>;
-/** A tenant without its key hash: the only shape that may leave the repository by default. */
-export type TenantPublic = Omit<Tenant, "api_key_hash">;
+/** A tenant without its key hashes: the only shape that may leave the repository by default. */
+export type TenantPublic = Omit<Tenant, "api_key_hash" | "sandbox_api_key_hash">;
 export type TenantInsert = Insertable<TenantTable>;

@@ -200,7 +200,9 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
 
   describe("tenant table", () => {
     const tenantIds: string[] = [];
-    const insertTenant = async (overrides: { name?: string; api_key_hash?: string } = {}) => {
+    const insertTenant = async (
+      overrides: { name?: string; api_key_hash?: string; sandbox_api_key_hash?: string } = {}
+    ) => {
       const tenant = await db
         .insertInto("tenant")
         .values({
@@ -232,6 +234,17 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
 
       await expect(insertTenant({ name })).rejects.toThrow(/tenant_name_key/);
       await expect(insertTenant({ api_key_hash })).rejects.toThrow(/tenant_api_key_hash_key/);
+    });
+
+    it("allows no sandbox key hash, but rejects a duplicate one", async () => {
+      const sandbox = randomUUID();
+      const first = await insertTenant();
+      expect(first.sandbox_api_key_hash).toBeNull();
+      await insertTenant({ sandbox_api_key_hash: sandbox });
+
+      await expect(insertTenant({ sandbox_api_key_hash: sandbox })).rejects.toThrow(
+        /tenant_sandbox_api_key_hash_key/
+      );
     });
 
     it("bumps updated_at on update and leaves created_at alone", async () => {

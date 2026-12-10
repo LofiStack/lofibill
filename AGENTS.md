@@ -35,7 +35,7 @@ pnpm api build && pnpm api db:migrate   # apply migrations (db:rollback reverts 
 pnpm api db:seed     # create the SuperAdmin from SEED_SUPERADMIN_* (needs a build; refuses the default password in production)
 ```
 
-A tenant has one API key (`lb_...`, 256 random bits). Only its SHA-256 hash is stored (`api_key_hash`, `modules/tenant/api-key.ts`); the plain key is returned once by `POST /tenants` and can't be recovered, so a lost key means issuing a new one.
+A tenant has a live API key (`lb_...`) and a sandbox one (`lb_test_...`), each 256 random bits. Only their SHA-256 hashes are stored (`api_key_hash`, `sandbox_api_key_hash`, `modules/tenant/api-key.ts`); the plain keys are returned once by `POST /tenants` and can't be recovered, so a lost key means issuing a new one.
 
 ## Tooling conventions
 

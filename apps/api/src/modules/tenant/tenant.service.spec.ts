@@ -38,23 +38,31 @@ describe("TenantService", () => {
   });
 
   describe("create", () => {
-    it("stores only the hash of the generated key", async () => {
+    it("stores only the hashes of the generated live and sandbox keys", async () => {
       const created = await service.create({ name: "Acme Inc." });
 
       const [inserted] = tenantRepository.insert.mock.calls[0] ?? [];
       expect(created.api_key).toMatch(/^lb_[A-Za-z0-9_-]{43}$/);
-      expect(inserted).toEqual({ name: "Acme Inc.", api_key_hash: hashApiKey(created.api_key) });
+      expect(created.sandbox_api_key).toMatch(/^lb_test_[A-Za-z0-9_-]{43}$/);
+      expect(inserted).toEqual({
+        name: "Acme Inc.",
+        api_key_hash: hashApiKey(created.api_key),
+        sandbox_api_key_hash: hashApiKey(created.sandbox_api_key),
+      });
       expect(JSON.stringify(inserted)).not.toContain(created.api_key);
+      expect(JSON.stringify(inserted)).not.toContain(created.sandbox_api_key);
     });
 
-    it("generates a fresh key for every tenant", async () => {
+    it("generates fresh keys for every tenant", async () => {
       const first = await service.create({ name: "A" });
       const second = await service.create({ name: "B" });
 
       expect(first.api_key).not.toBe(second.api_key);
+      expect(first.sandbox_api_key).not.toBe(second.sandbox_api_key);
+      expect(first.sandbox_api_key).not.toBe(first.api_key);
     });
 
-    it("returns the tenant with its key once, but without the hash", async () => {
+    it("returns the tenant with its keys once, but without the hashes", async () => {
       const created = await service.create({ name: "Acme Inc." });
 
       expect(created).toEqual({
@@ -63,6 +71,7 @@ describe("TenantService", () => {
         created_at: "2026-12-02T10:00:00.000Z",
         updated_at: "2026-12-02T10:00:00.000Z",
         api_key: expect.any(String),
+        sandbox_api_key: expect.any(String),
       });
     });
 

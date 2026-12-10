@@ -21,7 +21,7 @@ export const listTenantsQuerySchema = z
   .meta({ id: "ListTenantsQuery" });
 export type ListTenantsQuery = z.infer<typeof listTenantsQuerySchema>;
 
-// The API key is deliberately absent: only the create response carries it, once.
+// The API keys are deliberately absent: only the create response carries the keys, once.
 export const tenantResponseSchema = z
   .object({
     id: z.uuid(),
@@ -36,6 +36,10 @@ export const tenantCreatedResponseSchema = tenantResponseSchema
   .extend({
     api_key: z.string().meta({
       description: "The tenant's API key. Shown only in this response: we keep just its hash.",
+    }),
+    sandbox_api_key: z.string().meta({
+      description:
+        "The tenant's sandbox API key. Shown only in this response: we keep just its hash.",
     }),
   })
   .meta({ id: "TenantCreated" });
