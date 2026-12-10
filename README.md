@@ -29,12 +29,6 @@ pnpm api dev         # API on http://localhost:5000
 
 Swagger UI is served at <http://localhost:5000/docs>. The web app runs on <http://localhost:3000> (`pnpm -F web dev`, or `pnpm dev` for everything); that origin is already in the API's `CORS_ORIGINS`.
 
-Kill Bill (billing engine) and Kaui are optional:
-
-```bash
-docker compose -f apps/api/compose.yml --profile killbill up -d --wait
-```
-
 ## Scripts
 
 Run from the repo root.

@@ -5,7 +5,7 @@
 - Configuration comes from environment variables, read in one place (`@nestjs/config`) and validated with a Zod schema at startup. The app refuses to start if a required variable is missing or malformed.
 - Code never reads `process.env` directly outside that module. Pass typed config in.
 - Commit a `.env.example` listing every variable with a safe placeholder. Real `.env` files are git-ignored.
-- Local defaults (database passwords, Kill Bill API keys in `apps/api/compose.yml`) are development-only. Never reuse them on a shared or production host.
+- Local defaults (database passwords, keys in `apps/api/compose.yml`) are development-only. Never reuse them on a shared or production host.
 
 ## Secrets
 

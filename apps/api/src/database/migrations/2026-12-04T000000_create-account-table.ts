@@ -8,16 +8,13 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .createTable("account")
     .addColumn("id", "uuid", (col) => col.primaryKey().defaultTo(sql`uuidv7()`))
     .addColumn("tenant_id", "uuid", (col) => col.notNull().references("tenant.id"))
-    // Kill Bill's own id for the account. Null only inside the create transaction, between the insert
-    // and Kill Bill's answer, so a committed account always has one.
-    .addColumn("kill_bill_account_id", "uuid", (col) => col.unique())
     .addColumn("name", "text", (col) => col.notNull())
     .addColumn("email", "text", (col) => col.notNull())
-    // ISO 4217. Kill Bill can't change an account's currency once it is set.
+    // ISO 4217. Immutable once set.
     .addColumn("currency", "text", (col) => col.notNull())
     .addColumn("country", "text")
     .addColumn("time_zone", "text")
-    // Set when the account is closed in Kill Bill. Accounts are never deleted: billing history stays.
+    // Set when the account is closed. Accounts are never deleted: billing history stays.
     .addColumn("closed_at", "timestamptz")
     .addColumn("created_at", "timestamptz", (col) => col.notNull().defaultTo(sql`now()`))
     .addColumn("updated_at", "timestamptz", (col) => col.notNull().defaultTo(sql`now()`))

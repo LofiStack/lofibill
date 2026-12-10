@@ -52,9 +52,6 @@ export const DEFAULT_SEED_SUPERADMIN = {
   password: "ChangeMe123!",
 } as const;
 
-/** Kill Bill's out-of-the-box admin password, which `compose.yml` runs with. Local development only. */
-export const DEFAULT_KILLBILL_PASSWORD = "password";
-
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -64,10 +61,6 @@ export const envSchema = z
     TRUST_PROXY: trustProxySchema,
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-    // No default on purpose: a key that is public in this repo would make the encryption pointless.
-    SECRETS_ENCRYPTION_KEY: z.base64().refine((key) => Buffer.from(key, "base64").length === 32, {
-      message: "must decode to exactly 32 bytes (generate one with `openssl rand -base64 32`)",
-    }),
     /** Off only in tests. Throttles sign-in hard and everything else at 100 requests a minute. */
     RATE_LIMIT_ENABLED: z.stringbool().default(true),
     /** Longest a staff session lives, however active. */
@@ -83,16 +76,6 @@ export const envSchema = z
       .transform((email) => email.toLowerCase())
       .default(DEFAULT_SEED_SUPERADMIN.email),
     SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
-    // Trailing slashes are stripped so paths can be appended without doubling them.
-    KILLBILL_URL: z
-      .url({ protocol: /^https?$/ })
-      .transform((url) => url.replace(/\/+$/, ""))
-      .default("http://localhost:8080"),
-    KILLBILL_USERNAME: z.string().min(1).default("admin"),
-    KILLBILL_PASSWORD: z.string().min(1).default(DEFAULT_KILLBILL_PASSWORD),
-    /** Sent as `X-Killbill-CreatedBy`, which Kill Bill records in its audit log on every write. */
-    KILLBILL_CREATED_BY: z.string().min(1).default("lofibill-api"),
-    KILLBILL_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
   })
   .refine((env) => env.NODE_ENV !== "production" || env.RATE_LIMIT_ENABLED, {
     path: ["RATE_LIMIT_ENABLED"],
@@ -101,13 +84,6 @@ export const envSchema = z
   .refine((env) => env.NODE_ENV !== "production" || env.SESSION_COOKIE_SECURE, {
     path: ["SESSION_COOKIE_SECURE"],
     message: "must be true in production",
-  })
-  .refine(
-    (env) => env.NODE_ENV !== "production" || env.KILLBILL_PASSWORD !== DEFAULT_KILLBILL_PASSWORD,
-    {
-      path: ["KILLBILL_PASSWORD"],
-      message: "must not be Kill Bill's default password in production",
-    }
-  );
+  });
 
 export type Env = z.infer<typeof envSchema>;

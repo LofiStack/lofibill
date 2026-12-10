@@ -27,15 +27,14 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     await db.kysely.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
   };
 
-  /** Tenants are created in Kill Bill by their own route; here a row is all the catalog needs. */
+  /** Tenants are created by their own route; here a row is all the catalog needs. */
   const createTenant = async () =>
     (
       await db.kysely
         .insertInto("tenant")
         .values({
           name: `${PREFIX}${randomUUID()}`,
-          api_key: `lb_${randomUUID()}`,
-          api_secret: "v1:iv:tag:data",
+          api_key_hash: randomUUID(),
         })
         .returning("id")
         .executeTakeFirstOrThrow()

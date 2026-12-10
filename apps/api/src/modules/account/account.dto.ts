@@ -52,7 +52,7 @@ export const createAccountSchema = z
   .meta({ id: "CreateAccount" });
 export type CreateAccount = z.infer<typeof createAccountSchema>;
 
-/** The currency is absent on purpose: Kill Bill won't change it once it is set. */
+/** The currency is absent on purpose: it can't be changed once it is set. */
 export const updateAccountSchema = z
   .strictObject({
     name: nameSchema.optional(),

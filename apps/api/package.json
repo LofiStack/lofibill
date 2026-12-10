@@ -20,8 +20,6 @@
     "db:seed": "node dist/database/seed/seed.js",
     "docker:up": "docker compose up -d --wait",
     "docker:down": "docker compose down",
-    "docker:killbill:up": "docker compose --profile killbill up -d --wait",
-    "docker:killbill:down": "docker compose --profile killbill down",
     "docker:logs": "docker compose logs -f",
     "test": "vitest run",
     "test:watch": "vitest",

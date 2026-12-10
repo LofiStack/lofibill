@@ -3,23 +3,7 @@ import { envSchema } from "./env.schema.js";
 const valid = {
   DATABASE_URL: "postgresql://billing:billing@localhost:5432/billing",
   REDIS_URL: "redis://localhost:6379",
-  SECRETS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
 };
-
-describe("envSchema SECRETS_ENCRYPTION_KEY", () => {
-  it("accepts 32 bytes of base64", () => {
-    expect(envSchema.safeParse(valid).success).toBe(true);
-  });
-
-  it.each([
-    ["missing", undefined],
-    ["not base64", "not base64!"],
-    ["16 bytes", Buffer.alloc(16, 1).toString("base64")],
-    ["33 bytes", Buffer.alloc(33, 1).toString("base64")],
-  ])("rejects a key that is %s", (_name, key) => {
-    expect(envSchema.safeParse({ ...valid, SECRETS_ENCRYPTION_KEY: key }).success).toBe(false);
-  });
-});
 
 describe("envSchema", () => {
   it("applies defaults and coerces PORT", () => {
@@ -64,46 +48,6 @@ describe("envSchema TRUST_PROXY", () => {
     ["loopback", "loopback"],
   ])("parses %s", (input, expected) => {
     expect(envSchema.parse({ ...valid, TRUST_PROXY: input }).TRUST_PROXY).toBe(expected);
-  });
-});
-
-describe("envSchema KILLBILL_*", () => {
-  it("falls back to the compose.yml development defaults", () => {
-    expect(envSchema.parse(valid)).toMatchObject({
-      KILLBILL_URL: "http://localhost:8080",
-      KILLBILL_USERNAME: "admin",
-      KILLBILL_PASSWORD: "password",
-      KILLBILL_CREATED_BY: "lofibill-api",
-      KILLBILL_TIMEOUT_MS: 10_000,
-    });
-  });
-
-  it("strips trailing slashes from the URL and coerces the timeout", () => {
-    const parsed = envSchema.parse({
-      ...valid,
-      KILLBILL_URL: "https://billing.example.com//",
-      KILLBILL_TIMEOUT_MS: "2500",
-    });
-    expect(parsed).toMatchObject({
-      KILLBILL_URL: "https://billing.example.com",
-      KILLBILL_TIMEOUT_MS: 2500,
-    });
-  });
-
-  it("rejects a malformed URL, an empty credential and a bad timeout", () => {
-    expect(envSchema.safeParse({ ...valid, KILLBILL_URL: "ftp://x" }).success).toBe(false);
-    expect(envSchema.safeParse({ ...valid, KILLBILL_URL: "killbill" }).success).toBe(false);
-    expect(envSchema.safeParse({ ...valid, KILLBILL_USERNAME: "" }).success).toBe(false);
-    expect(envSchema.safeParse({ ...valid, KILLBILL_TIMEOUT_MS: "0" }).success).toBe(false);
-  });
-
-  it("refuses the default password in production only", () => {
-    expect(envSchema.safeParse({ ...valid, NODE_ENV: "production" }).success).toBe(false);
-    expect(
-      envSchema.safeParse({ ...valid, NODE_ENV: "production", KILLBILL_PASSWORD: "s3cure-pass" })
-        .success
-    ).toBe(true);
-    expect(envSchema.safeParse({ ...valid, NODE_ENV: "development" }).success).toBe(true);
   });
 });
 
@@ -152,7 +96,7 @@ describe("envSchema SESSION_*", () => {
   });
 
   it("refuses an insecure cookie in production only", () => {
-    const insecure = { ...valid, SESSION_COOKIE_SECURE: "false", KILLBILL_PASSWORD: "not-default" };
+    const insecure = { ...valid, SESSION_COOKIE_SECURE: "false" };
     expect(envSchema.safeParse(insecure).success).toBe(true);
     expect(envSchema.safeParse({ ...insecure, NODE_ENV: "production" }).success).toBe(false);
   });

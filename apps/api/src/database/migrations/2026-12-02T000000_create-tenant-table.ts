@@ -8,10 +8,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .createTable("tenant")
     .addColumn("id", "uuid", (col) => col.primaryKey().defaultTo(sql`uuidv7()`))
     .addColumn("name", "text", (col) => col.notNull().unique())
-    // Credentials of this tenant in Kill Bill. Kill Bill keeps only a hash of the secret, so we keep
-    // a copy to send it on tenant-scoped calls. api_secret holds ciphertext (`v1:...`), never the plain secret.
-    .addColumn("api_key", "text", (col) => col.notNull().unique())
-    .addColumn("api_secret", "text", (col) => col.notNull())
+    // SHA-256 (hex) of the tenant's API key. The plain key is shown once at creation and never stored.
+    .addColumn("api_key_hash", "text", (col) => col.notNull().unique())
     .addColumn("created_at", "timestamptz", (col) => col.notNull().defaultTo(sql`now()`))
     .addColumn("updated_at", "timestamptz", (col) => col.notNull().defaultTo(sql`now()`))
     .execute();

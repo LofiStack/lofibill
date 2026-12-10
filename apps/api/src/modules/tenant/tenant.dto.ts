@@ -21,7 +21,7 @@ export const listTenantsQuerySchema = z
   .meta({ id: "ListTenantsQuery" });
 export type ListTenantsQuery = z.infer<typeof listTenantsQuerySchema>;
 
-// The Kill Bill API key and secret are deliberately absent: no response ever carries them.
+// The API key is deliberately absent: only the create response carries it, once.
 export const tenantResponseSchema = z
   .object({
     id: z.uuid(),
@@ -31,6 +31,15 @@ export const tenantResponseSchema = z
   })
   .meta({ id: "Tenant" });
 export type TenantResponse = z.infer<typeof tenantResponseSchema>;
+
+export const tenantCreatedResponseSchema = tenantResponseSchema
+  .extend({
+    api_key: z.string().meta({
+      description: "The tenant's API key. Shown only in this response: we keep just its hash.",
+    }),
+  })
+  .meta({ id: "TenantCreated" });
+export type TenantCreatedResponse = z.infer<typeof tenantCreatedResponseSchema>;
 
 export const tenantListResponseSchema = z
   .object({

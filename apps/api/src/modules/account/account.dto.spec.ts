@@ -1,5 +1,4 @@
 import {
-  accountResponseSchema,
   createAccountSchema,
   listAccountsQuerySchema,
   updateAccountSchema,
@@ -37,7 +36,7 @@ describe("createAccountSchema", () => {
     { name: "Ada", email: "a@b.co", currency: "DOLLARS" },
     { name: "Ada", email: "a@b.co", currency: "USD", country: "USA" },
     { name: "Ada", email: "a@b.co", currency: "USD", time_zone: "Mars/Base" },
-    { name: "Ada", email: "a@b.co", currency: "USD", kill_bill_account_id: "x" },
+    { name: "Ada", email: "a@b.co", currency: "USD", extra: "x" },
   ])("rejects %j", (body) => {
     expect(createAccountSchema.safeParse(body).success).toBe(false);
   });
@@ -60,11 +59,5 @@ describe("listAccountsQuerySchema", () => {
 
   it.each([{ limit: "0" }, { limit: "101" }, { cursor: "nope" }])("rejects %j", (query) => {
     expect(listAccountsQuerySchema.safeParse(query).success).toBe(false);
-  });
-});
-
-describe("accountResponseSchema", () => {
-  it("does not expose Kill Bill's id", () => {
-    expect(Object.keys(accountResponseSchema.shape)).not.toContain("kill_bill_account_id");
   });
 });

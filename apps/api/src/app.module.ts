@@ -12,7 +12,6 @@ import { AppLoggerModule } from "./logger/logger.module.js";
 import { AccountModule } from "./modules/account/account.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { FeatureModule } from "./modules/feature/feature.module.js";
-import { KillBillModule } from "./modules/kill-bill/kill-bill.module.js";
 import { PlanModule } from "./modules/plan/plan.module.js";
 import { TenantModule } from "./modules/tenant/tenant.module.js";
 import { UserModule } from "./modules/user/user.module.js";
@@ -43,7 +42,6 @@ import { RedisModule } from "./redis/redis.module.js";
     AuthModule,
     AccountModule,
     FeatureModule,
-    KillBillModule,
     PlanModule,
     TenantModule,
     UserModule,

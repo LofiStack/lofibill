@@ -17,10 +17,8 @@ describe("createTenantSchema", () => {
     }
   );
 
-  it("rejects unknown fields, so credentials can't be supplied by the client", () => {
-    expect(
-      createTenantSchema.safeParse({ name: "Acme", api_key: "k", api_secret: "s" }).success
-    ).toBe(false);
+  it("rejects unknown fields, so the key can't be supplied by the client", () => {
+    expect(createTenantSchema.safeParse({ name: "Acme", api_key: "k" }).success).toBe(false);
   });
 });
 
