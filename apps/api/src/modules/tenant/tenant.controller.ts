@@ -3,13 +3,11 @@ import type { Response } from "express";
 import { Can } from "@nestjs/authorization";
 import { Body, Controller, Get, Param, Post, Query, Res } from "@nestjs/common";
 import {
-  ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiGatewayTimeoutResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -24,8 +22,10 @@ import {
   createTenantSchema,
   type ListTenantsQuery,
   listTenantsQuerySchema,
+  type TenantCreatedResponse,
   type TenantListResponse,
   type TenantResponse,
+  tenantCreatedResponseSchema,
   tenantIdSchema,
   tenantListResponseSchema,
   tenantResponseSchema,
@@ -45,17 +45,15 @@ export class TenantController {
   @ApiOperation({
     summary: "Create a tenant",
     description:
-      "Creates the tenant here and in Kill Bill. Its Kill Bill API key and secret are generated and kept server-side, and are never returned.",
+      "Generates the tenant's API key and returns it once, in this response. Only its hash is kept, so it can't be shown again.",
   })
-  @ApiCreatedResponse({ standardSchema: tenantResponseSchema })
+  @ApiCreatedResponse({ standardSchema: tenantCreatedResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid body" })
   @ApiConflictResponse({ description: "The name is already used by another tenant" })
-  @ApiBadGatewayResponse({ description: "Kill Bill rejected the request or is unreachable" })
-  @ApiGatewayTimeoutResponse({ description: "Kill Bill did not answer in time" })
   async create(
     @Body({ schema: createTenantSchema }) body: CreateTenant,
     @Res({ passthrough: true }) res: Response
-  ): Promise<TenantResponse> {
+  ): Promise<TenantCreatedResponse> {
     const tenant = await this.tenantService.create(body);
     res.setHeader("Location", `/tenants/${tenant.id}`);
     return tenant;

@@ -200,13 +200,12 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
 
   describe("tenant table", () => {
     const tenantIds: string[] = [];
-    const insertTenant = async (overrides: { name?: string; api_key?: string } = {}) => {
+    const insertTenant = async (overrides: { name?: string; api_key_hash?: string } = {}) => {
       const tenant = await db
         .insertInto("tenant")
         .values({
           name: `db-e2e-${randomUUID()}`,
-          api_key: `lb_${randomUUID()}`,
-          api_secret: "v1:iv:tag:data",
+          api_key_hash: randomUUID(),
           ...overrides,
         })
         .returningAll()
@@ -228,28 +227,11 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       expect(tenant.created_at).toBeInstanceOf(Date);
     });
 
-    it("rejects a duplicate name and a duplicate api_key", async () => {
-      const { name, api_key } = await insertTenant();
+    it("rejects a duplicate name and a duplicate api_key_hash", async () => {
+      const { name, api_key_hash } = await insertTenant();
 
       await expect(insertTenant({ name })).rejects.toThrow(/tenant_name_key/);
-      await expect(insertTenant({ api_key })).rejects.toThrow(/tenant_api_key_key/);
-    });
-
-    it("leaves kill_bill_tenant_id null until set, and rejects a duplicate", async () => {
-      const killBillTenantId = randomUUID();
-      const first = await insertTenant();
-      const second = await insertTenant();
-      expect(first.kill_bill_tenant_id).toBeNull();
-
-      const setId = (id: string) =>
-        db
-          .updateTable("tenant")
-          .set({ kill_bill_tenant_id: killBillTenantId })
-          .where("id", "=", id)
-          .execute();
-      await setId(first.id);
-
-      await expect(setId(second.id)).rejects.toThrow(/tenant_kill_bill_tenant_id_key/);
+      await expect(insertTenant({ api_key_hash })).rejects.toThrow(/tenant_api_key_hash_key/);
     });
 
     it("bumps updated_at on update and leaves created_at alone", async () => {
@@ -276,8 +258,7 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
         .insertInto("tenant")
         .values({
           name: `db-e2e-${randomUUID()}`,
-          api_key: `lb_${randomUUID()}`,
-          api_secret: "v1:iv:tag:data",
+          api_key_hash: randomUUID(),
         })
         .returning("id")
         .executeTakeFirstOrThrow();

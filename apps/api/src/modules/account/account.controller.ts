@@ -14,13 +14,11 @@ import {
   Res,
 } from "@nestjs/common";
 import {
-  ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiGatewayTimeoutResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -59,7 +57,6 @@ export class AccountController {
   @Can(BillingPolicy, "write")
   @ApiOperation({
     summary: "Create an account",
-    description: "Creates the account here and in Kill Bill.",
   })
   @ApiCreatedResponse({ standardSchema: accountResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid body or id" })
@@ -67,8 +64,6 @@ export class AccountController {
   @ApiConflictResponse({
     description: "The email is already used by another account of the tenant",
   })
-  @ApiBadGatewayResponse({ description: "Kill Bill rejected the request or is unreachable" })
-  @ApiGatewayTimeoutResponse({ description: "Kill Bill did not answer in time" })
   async create(
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Body({ schema: createAccountSchema }) body: CreateAccount,
@@ -114,8 +109,6 @@ export class AccountController {
   @ApiBadRequestResponse({ description: "Invalid body or id" })
   @ApiNotFoundResponse({ description: "No such account" })
   @ApiConflictResponse({ description: "The email is taken, or the account is closed" })
-  @ApiBadGatewayResponse({ description: "Kill Bill rejected the request or is unreachable" })
-  @ApiGatewayTimeoutResponse({ description: "Kill Bill did not answer in time" })
   update(
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string,
@@ -130,13 +123,11 @@ export class AccountController {
   @ApiOperation({
     summary: "Close an account",
     description:
-      "Kill Bill doesn't delete accounts: this closes it, and it stays readable with `closed_at` set.",
+      "Accounts are never deleted: this closes it, and it stays readable with `closed_at` set.",
   })
   @ApiNoContentResponse({ description: "Closed" })
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such account" })
-  @ApiBadGatewayResponse({ description: "Kill Bill rejected the request or is unreachable" })
-  @ApiGatewayTimeoutResponse({ description: "Kill Bill did not answer in time" })
   close(
     @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
     @Param("id", { schema: accountIdParamSchema }) id: string

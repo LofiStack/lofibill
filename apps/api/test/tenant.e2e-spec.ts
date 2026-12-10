@@ -6,10 +6,8 @@ import { Test } from "@nestjs/testing";
 
 import { AppModule } from "@/app.module.js";
 import { configureApp } from "@/configure-app.js";
-import { SecretCipher } from "@/crypto/secret-cipher.js";
 import { DatabaseService } from "@/database/database.service.js";
-import { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
-import { KillBillError } from "@/modules/kill-bill/kill-bill.error.js";
+import { hashApiKey } from "@/modules/tenant/api-key.js";
 
 import { type Agent, cleanUpStaff, hasher, signInAs } from "./helpers/staff.js";
 
@@ -20,20 +18,20 @@ const name = () => `${PREFIX}${randomUUID()}`;
 describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", () => {
   let app: NestExpressApplication;
   let db: DatabaseService;
-  let secretCipher: SecretCipher;
   let superAdmin: Agent;
-  // Kill Bill is the edge of the system, so it is faked; Postgres is real.
-  const killBillClient = { create: vi.fn() };
 
   const cleanUp = () =>
     db.kysely.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
-  const create = async (tenantName = name()) =>
+  const createWithKey = async (tenantName = name()) =>
     (await superAdmin.post("/tenants").send({ name: tenantName }).expect(201)).body;
+  /** The tenant as GET returns it: without the one-time key. */
+  const create = async (tenantName = name()) => {
+    const { api_key: _apiKey, ...tenant } = await createWithKey(tenantName);
+    return tenant;
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(KillBillClient)
-      .useValue(killBillClient)
       // The same cheap hasher the test users' passwords were made with.
       .overrideProvider(PasswordHasher)
       .useValue(hasher)
@@ -44,13 +42,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     db = app.get(DatabaseService);
     await cleanUpStaff(db);
     superAdmin = (await signInAs(app, "SuperAdmin")).agent;
-    secretCipher = app.get(SecretCipher);
     await cleanUp();
-  });
-
-  beforeEach(() => {
-    // Like Kill Bill, hand back a new id of its own choosing for every tenant.
-    killBillClient.create.mockReset().mockImplementation(async () => randomUUID());
   });
 
   afterAll(async () => {
@@ -60,7 +52,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
   });
 
   describe("POST /tenants", () => {
-    it("creates the tenant: 201, Location, and no credentials in the body", async () => {
+    it("creates the tenant: 201, Location, and the API key in the body", async () => {
       const tenantName = name();
 
       const res = await superAdmin
@@ -73,82 +65,34 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         name: tenantName,
         created_at: expect.any(String),
         updated_at: expect.any(String),
+        api_key: expect.stringMatching(/^lb_/),
       });
       expect(res.headers.location).toBe(`/tenants/${res.body.id}`);
     });
 
-    it("creates the tenant in Kill Bill with our id as external key", async () => {
-      const tenant = await create();
+    it("stores only the hash of the key, so the database never holds the plain value", async () => {
+      const { id, api_key } = await createWithKey();
 
       const row = await db.kysely
         .selectFrom("tenant")
-        .selectAll()
-        .where("id", "=", tenant.id)
+        .select("api_key_hash")
+        .where("id", "=", id)
         .executeTakeFirstOrThrow();
-      expect(killBillClient.create).toHaveBeenCalledWith("/tenants", {
-        body: {
-          apiKey: row.api_key,
-          apiSecret: secretCipher.decrypt(row.api_secret),
-          externalKey: tenant.id,
-        },
-      });
+      expect(row.api_key_hash).toBe(hashApiKey(api_key));
+      expect(row.api_key_hash).not.toContain(api_key);
     });
 
-    it("saves the id Kill Bill generated, without returning it", async () => {
-      const tenant = await create();
-
-      const row = await db.kysely
-        .selectFrom("tenant")
-        .select("kill_bill_tenant_id")
-        .where("id", "=", tenant.id)
-        .executeTakeFirstOrThrow();
-      expect(row.kill_bill_tenant_id).toBe(await killBillClient.create.mock.results[0]?.value);
-      expect(row.kill_bill_tenant_id).not.toBe(tenant.id);
-      expect(tenant).not.toHaveProperty("kill_bill_tenant_id");
-    });
-
-    it("stores the secret encrypted, so the database never holds the plain value", async () => {
-      const tenant = await create();
-
-      const row = await db.kysely
-        .selectFrom("tenant")
-        .select("api_secret")
-        .where("id", "=", tenant.id)
-        .executeTakeFirstOrThrow();
-      const sentSecret = killBillClient.create.mock.calls[0]?.[1].body.apiSecret;
-      expect(row.api_secret).toMatch(/^v1:/);
-      expect(row.api_secret).not.toContain(sentSecret);
-    });
-
-    it("returns 409 for a duplicate name and does not call Kill Bill again", async () => {
+    it("returns 409 for a duplicate name", async () => {
       const tenantName = name();
       await create(tenantName);
-      killBillClient.create.mockClear();
 
       await superAdmin.post("/tenants").send({ name: tenantName }).expect(409);
-
-      expect(killBillClient.create).not.toHaveBeenCalled();
-    });
-
-    it("rolls the row back and returns 502 when Kill Bill fails", async () => {
-      killBillClient.create.mockRejectedValue(new KillBillError(500, "boom"));
-      const tenantName = name();
-
-      await superAdmin.post("/tenants").send({ name: tenantName }).expect(502);
-
-      const rows = await db.kysely
-        .selectFrom("tenant")
-        .select("id")
-        .where("name", "=", tenantName)
-        .execute();
-      expect(rows).toEqual([]);
     });
 
     it.each([{}, { name: "" }, { name: "x", api_key: "mine" }])(
       "returns 400 for %j",
       async (body) => {
         await superAdmin.post("/tenants").send(body).expect(400);
-        expect(killBillClient.create).not.toHaveBeenCalled();
       }
     );
   });

@@ -2,7 +2,6 @@ import type { MigrationProvider } from "kysely/migration";
 
 import * as createUserTable from "./2026-12-01T000000_create-user-table.js";
 import * as createTenantTable from "./2026-12-02T000000_create-tenant-table.js";
-import * as addTenantKillBillTenantId from "./2026-12-03T000000_add-tenant-kill-bill-tenant-id.js";
 import * as createAccountTable from "./2026-12-04T000000_create-account-table.js";
 import * as createPlanTable from "./2026-12-05T000000_create-plan-table.js";
 import * as createFeatureTable from "./2026-12-06T000000_create-feature-table.js";
@@ -18,7 +17,6 @@ export const migrationProvider: MigrationProvider = {
     return {
       "2026-12-01T000000_create-user-table": createUserTable,
       "2026-12-02T000000_create-tenant-table": createTenantTable,
-      "2026-12-03T000000_add-tenant-kill-bill-tenant-id": addTenantKillBillTenantId,
       "2026-12-04T000000_create-account-table": createAccountTable,
       "2026-12-05T000000_create-plan-table": createPlanTable,
       "2026-12-06T000000_create-feature-table": createFeatureTable,

@@ -8,7 +8,6 @@ import { Test } from "@nestjs/testing";
 import { AppModule } from "@/app.module.js";
 import { configureApp } from "@/configure-app.js";
 import { DatabaseService } from "@/database/database.service.js";
-import { KillBillClient } from "@/modules/kill-bill/kill-bill.client.js";
 
 import { cleanUpStaff, hasher, STAFF_DOMAIN, STAFF_PASSWORD, signInAs } from "./helpers/staff.js";
 
@@ -18,7 +17,6 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
   let app: NestExpressApplication;
   let db: DatabaseService;
   let server: ReturnType<NestExpressApplication["getHttpServer"]>;
-  const killBillClient = { create: vi.fn(async () => randomUUID()) };
 
   const cleanUp = async () => {
     await cleanUpStaff(db);
@@ -27,8 +25,6 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(KillBillClient)
-      .useValue(killBillClient)
       .overrideProvider(PasswordHasher)
       .useValue(hasher)
       .compile();

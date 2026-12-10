@@ -17,7 +17,6 @@ export default defineConfig({
       // The test client talks plain HTTP, which a Secure cookie would not be sent over.
       SESSION_COOKIE_SECURE: "false",
       // 32 bytes, base64. A fixed test key, not a secret.
-      SECRETS_ENCRYPTION_KEY: "ZTJlLXRlc3Qta2V5LW5vdC1hLXNlY3JldC0zMi1ieSE=",
     },
   },
 });
