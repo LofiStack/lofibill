@@ -1,7 +1,7 @@
-import { CURRENCY_EXPONENTS, isCurrencyCode } from "./currencies.js";
+import { CURRENCY_EXPONENTS, type CurrencyCode, isCurrencyCode } from "./currencies.js";
 
 describe("currencies", () => {
-  it.each([
+  it.each<[CurrencyCode, number]>([
     ["USD", 2],
     ["EUR", 2],
     ["JPY", 0],
@@ -20,10 +20,7 @@ describe("currencies", () => {
     expect(isCurrencyCode(code)).toBe(false);
   });
 
-  it("holds only three-letter uppercase codes with an exponent of 0 to 3", () => {
-    for (const [code, exponent] of Object.entries(CURRENCY_EXPONENTS)) {
-      expect(code).toMatch(/^[A-Z]{3}$/);
-      expect([0, 2, 3]).toContain(exponent);
-    }
+  it("holds only three-letter uppercase codes", () => {
+    for (const code of Object.keys(CURRENCY_EXPONENTS)) expect(code).toMatch(/^[A-Z]{3}$/);
   });
 });

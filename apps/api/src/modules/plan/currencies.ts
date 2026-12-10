@@ -7,7 +7,7 @@
  * IMF units and testing codes (XAU, XDR, XTS, XXX...), and codes ISO has withdrawn (BGN, ANG, HRK,
  * SLL, ZWL). Update this list when ISO publishes an amendment.
  */
-export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = Object.freeze({
+export const CURRENCY_EXPONENTS = {
   AED: 2,
   AFN: 2,
   ALL: 2,
@@ -163,8 +163,11 @@ export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = Object.freez
   ZAR: 2,
   ZMW: 2,
   ZWG: 2,
-});
+} as const satisfies Record<string, 0 | 2 | 3>;
 
-export function isCurrencyCode(code: string): boolean {
+export type CurrencyCode = keyof typeof CURRENCY_EXPONENTS;
+
+/** Narrows a string to a known code. `hasOwn`, so inherited names like `toString` don't count. */
+export function isCurrencyCode(code: string): code is CurrencyCode {
   return Object.hasOwn(CURRENCY_EXPONENTS, code);
 }
