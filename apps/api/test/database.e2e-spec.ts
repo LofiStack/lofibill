@@ -267,4 +267,115 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       expect(updated.created_at).toEqual(tenant.created_at);
     });
   });
+
+  describe("plan_feature table", () => {
+    const tenantIds: string[] = [];
+
+    const insertTenant = async () => {
+      const tenant = await db
+        .insertInto("tenant")
+        .values({
+          name: `db-e2e-${randomUUID()}`,
+          api_key: `lb_${randomUUID()}`,
+          api_secret: "v1:iv:tag:data",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      tenantIds.push(tenant.id);
+      return tenant.id;
+    };
+    const insertPlan = (tenantId: string) =>
+      db
+        .insertInto("plan")
+        .values({
+          tenant_id: tenantId,
+          code: "pro",
+          name: "Pro",
+          currency: "USD",
+          amount: 2900,
+          billing_interval: "month",
+          archived_at: null,
+          description: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    const insertFeature = (tenantId: string) =>
+      db
+        .insertInto("feature")
+        .values({
+          tenant_id: tenantId,
+          key: "api_calls",
+          name: "API calls",
+          type: "quota",
+          unit: "request",
+          description: null,
+          archived_at: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    const insertEntitlement = (tenantId: string, planId: string, featureId: string) =>
+      db
+        .insertInto("plan_feature")
+        .values({
+          tenant_id: tenantId,
+          plan_id: planId,
+          feature_id: featureId,
+          limit_value: 100_000,
+          reset_period: "month",
+          enforcement: "hard",
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+
+    afterAll(async () => {
+      if (tenantIds.length === 0) return;
+      await db.deleteFrom("plan_feature").where("tenant_id", "in", tenantIds).execute();
+      await db.deleteFrom("plan").where("tenant_id", "in", tenantIds).execute();
+      await db.deleteFrom("feature").where("tenant_id", "in", tenantIds).execute();
+      await db.deleteFrom("tenant").where("id", "in", tenantIds).execute();
+    });
+
+    it("links a plan to a feature of the same tenant and returns limit_value as a number", async () => {
+      const tenantId = await insertTenant();
+      const plan = await insertPlan(tenantId);
+      const feature = await insertFeature(tenantId);
+
+      const row = await insertEntitlement(tenantId, plan.id, feature.id);
+
+      expect(row.limit_value).toBe(100_000);
+      expect(row).toMatchObject({ is_enabled: true, reset_period: "month", enforcement: "hard" });
+    });
+
+    it("rejects a plan granting another tenant's feature, whichever tenant_id is claimed", async () => {
+      const tenantA = await insertTenant();
+      const tenantB = await insertTenant();
+      const plan = await insertPlan(tenantA);
+      const feature = await insertFeature(tenantB);
+
+      await expect(insertEntitlement(tenantA, plan.id, feature.id)).rejects.toThrow(
+        /plan_feature_feature_fkey/
+      );
+      await expect(insertEntitlement(tenantB, plan.id, feature.id)).rejects.toThrow(
+        /plan_feature_plan_fkey/
+      );
+    });
+
+    it("rejects a negative limit and the same feature twice on one plan", async () => {
+      const tenantId = await insertTenant();
+      const plan = await insertPlan(tenantId);
+      const feature = await insertFeature(tenantId);
+      await insertEntitlement(tenantId, plan.id, feature.id);
+
+      await expect(insertEntitlement(tenantId, plan.id, feature.id)).rejects.toThrow(
+        /plan_feature_plan_id_feature_id_key/
+      );
+      await expect(
+        db
+          .updateTable("plan_feature")
+          .set({ limit_value: -1 })
+          .where("plan_id", "=", plan.id)
+          .execute()
+      ).rejects.toThrow(/plan_feature_limit_value_check/);
+    });
+  });
 });

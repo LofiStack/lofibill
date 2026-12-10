@@ -8,6 +8,7 @@ import type { Env } from "@/config/env.schema.js";
 
 import { createQueryLogger, describeDatabaseTarget } from "./database.logging.js";
 import type { Database } from "./database.types.js";
+import { typeParsers } from "./type-parsers.js";
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
@@ -25,6 +26,7 @@ export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
     this.pool = new Pool({
       connectionString,
       connectionTimeoutMillis: 2_000, // pg waits forever by default; fail fast when Postgres is unreachable
+      types: typeParsers, // bigint columns come back as numbers
     });
     // An idle client that loses its connection emits "error"; unhandled, it would crash the process.
     this.pool.on("error", (error) =>

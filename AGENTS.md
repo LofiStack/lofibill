@@ -53,6 +53,14 @@ The Kill Bill services in `apps/api/compose.yml` are opt-in: `pnpm api docker:ki
 - API keys for the consumer layer are not built yet. They will be a second provider at order 1 in the same chain, and the principal type (`AuthenticationTypes["user"]` in `auth.types.ts`) will widen to a union then.
 - e2e tests sign in through `test/helpers/staff.ts` (`signInAs(app, role)` returns a signed-in supertest agent).
 
+## Pricing plans and entitlements
+
+- `src/modules/feature` is a tenant's feature catalog. `src/modules/plan` holds plans and their entitlements (`plan_feature`, owned by the plan module). Both are archived, never deleted, and every query is scoped by `tenant_id`. The design and its future parts (subscriptions, usage, the check API and the SDK guard) are in `docs/plan/pricing-plan.md`.
+- A feature is a `flag`, a `quota` (resets each `reset_period`) or a `capacity` (never resets). Default deny: a feature with no entitlement row is not included. Which `limit_value`, `reset_period` and `enforcement` fit each type is in `validateEntitlementTerms` (`plan/entitlement.ts`); the database can't check it, so every write of an entitlement goes through it. `evaluateEntitlement` in the same file is the pure allow or deny rule the future check endpoint will call.
+- `plan_feature.tenant_id` is in composite foreign keys to `plan(tenant_id, id)` and `feature(tenant_id, id)`, so Postgres stops a plan from granting another tenant's feature.
+- Postgres `bigint` columns come back as numbers (the pool's `int8` parser in `src/database/type-parsers.ts`), so type them as `number` in `types/*.table.ts`.
+- Prices are integers in minor units. `plan/currencies.ts` is the ISO 4217 list with exponents; validate currencies against it, not `Intl`.
+
 ## API specifics
 
 - `src/main.ts` installs a global `StandardSchemaValidationPipe` and calls `setupSwagger` from `src/swagger.ts`. Swagger UI is at `/docs`, the JSON at `/docs-json`.
