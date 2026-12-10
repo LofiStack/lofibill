@@ -1,6 +1,6 @@
 # Plan: pricing plans and entitlements
 
-Status: decisions settled, ready to implement. Nothing built yet.
+Status: built on `feat/pricing-plans` (steps 1 to 10). The check API, SDK guard, subscriptions and usage are still future work.
 
 A pricing plan is something a tenant sells: a price, how often it is billed, and **what the customer may do with it** (feature flags and limits). It is a native feature of our API and lives in Postgres.
 
@@ -33,7 +33,7 @@ An **entitlement** is one right a plan grants: "this plan includes feature X, wi
    | `capacity` | A cap on how many exist at once, never resets | `seats`, `projects`     | The tenant's app reports the current absolute count (`seats = 7`), not +1/−1 |
 
 7. **Snapshot, not live entitlements.** Editing a plan must not change what existing customers bought. A subscription copies the plan's price, interval and entitlements when it starts, so tenants can edit plans freely and existing subscribers keep their terms ("grandfathering", as in Stripe and Chargebee). Moving existing subscribers to a plan's current terms will be an explicit action, never a side effect of an edit. Live reads were rejected: they would make every edit hit every customer and push tenants into "never edit, always create a new plan". Until subscriptions exist, plans are freely editable.
-8. **`bigint` values are numbers in the code.** `limit_value` (and later the usage counters) are `bigint`, which the Postgres driver returns as strings. One global `int8` type parser converts them to `number` (exact up to 2^53, and Zod caps input at safe integers), so the rest of the code never sees strings.
+8. **`bigint` values are numbers in the code.** `limit_value` (and later the usage counters) are `bigint`, which the Postgres driver returns as strings. An `int8` type parser on the app's connection pool (`src/database/type-parsers.ts`, passed to the pool rather than set process-wide) converts them to `number`. It is exact up to 2^53, Zod caps input at safe integers, and a larger value throws instead of losing precision, so the rest of the code never sees strings.
 9. **Currencies come from a bundled ISO 4217 list** with each currency's exponent (USD 2, JPY 0, KWD 3), in `src/modules/plan/currencies.ts`. `currency` is validated against it, and the exponent is needed for display and for the web form's major-to-minor conversion. Not `Intl`: its decimal counts come from CLDR, which differs from ISO for some currencies (IQD, for example). The list moves to `@lofibill/contract` when the web app needs it. Restricting currencies per tenant can be added later as a tenant setting without changing plans.
 10. **No overage pricing yet.** `soft` enforcement allows usage past the limit and records the overage (useful for upsell or manual billing), but nothing prices it, because nothing creates invoices yet. When invoicing arrives, `plan_feature` gets a nullable `overage_amount` column: an additive change with no API break.
 11. **No feature groups.** Plans are flat lists of entitlements, so "why does this customer have X?" always has one answer. Setup is already one call (`POST /plans` takes the whole `features` array). If setup becomes tedious, "copy this plan" is the simpler fix.
@@ -159,10 +159,10 @@ All routes are under `/tenants/:tenantId`, use the existing `BillingPolicy` (Sup
 
 **Plan entitlements**
 
-| Method and path                         | Ability | Behaviour                                                                                                                                                                                      |
-| --------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUT /plans/:id/features/:featureId`    | `write` | Idempotent upsert of one entitlement (`is_enabled`, `limit_value`, `reset_period`, `enforcement`). Validates the type matrix: 400 on a mismatch, 409 for an archived plan or archived feature. |
-| `DELETE /plans/:id/features/:featureId` | `write` | Removes the entitlement (the feature is then "not included"). 204.                                                                                                                             |
+| Method and path                         | Ability | Behaviour                                                                                                                                                                                                                           |
+| --------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /plans/:id/features/:featureId`    | `write` | Idempotent upsert of one entitlement (`is_enabled`, `limit_value`, `reset_period`, `enforcement`). Validates the type matrix: 400 on a mismatch, 409 for an archived plan or archived feature, 404 for a feature not in the tenant. |
+| `DELETE /plans/:id/features/:featureId` | `write` | Removes the entitlement (the feature is then "not included"). 204, also when it wasn't included. 409 for an archived plan, which is frozen.                                                                                         |
 
 Everything the guard needs later comes from `PlanService.getEntitlements(tenantId, planId)`, which returns the entitlements keyed by feature `key`.
 
@@ -233,7 +233,7 @@ Each step is one commit on the current branch.
 2. **Feature table**, same.
 3. **plan_feature table**, same, including the composite foreign keys, plus the global `int8` type parser. A test proves a plan can't link another tenant's feature.
 4. **Entitlement rules.** `entitlement.ts` with the type matrix validator and `evaluateEntitlement`, plus unit tests for every case above.
-5. **Currency list and DTOs.** `currencies.ts` (ISO 4217 codes and exponents), then the DTOs for features, plans and entitlements, with schema tests (unknown currency, lowercase currency, amount over the integer maximum).
+5. **Currency list and DTOs.** `currencies.ts` (ISO 4217 codes and exponents), then the DTOs for features, plans and entitlements, with schema tests (unknown currency, lowercase currency uppercased as for accounts, amount over the integer maximum).
 6. **Repositories** (plan, feature, plan_feature), all scoped by `tenant_id`.
 7. **Services.** Feature service; plan service (create with entitlements in one transaction, update, archive, `getEntitlements`, upsert and remove entitlement), with the error mapping (unique violation to 409, unknown tenant to 404, archived plan update to 409). Unit tests with mocked repositories.
 8. **Controllers and modules.** Routes, `@Can` checks, OpenAPI; register in `AppModule`; check `/docs-json`.
