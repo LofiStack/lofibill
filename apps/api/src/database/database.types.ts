@@ -1,6 +1,7 @@
 import type { AccountTable } from "./types/account.table.js";
 import type { FeatureTable } from "./types/feature.table.js";
 import type { PlanTable } from "./types/plan.table.js";
+import type { PlanFeatureTable } from "./types/plan-feature.table.js";
 import type { TenantTable } from "./types/tenant.table.js";
 import type { UserTable } from "./types/user.table.js";
 
@@ -9,6 +10,7 @@ export interface Database {
   account: AccountTable;
   feature: FeatureTable;
   plan: PlanTable;
+  plan_feature: PlanFeatureTable;
   tenant: TenantTable;
   user: UserTable;
 }
