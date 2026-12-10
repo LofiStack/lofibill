@@ -1,8 +1,13 @@
 import { z } from "zod";
 
-import { FEATURE_TYPES } from "@/database/types/feature.table.js";
+import { FEATURE_TYPES, type FeatureType } from "@/database/types/feature.table.js";
 import { BILLING_INTERVALS, PLAN_STATUSES, type Plan } from "@/database/types/plan.table.js";
-import { ENFORCEMENTS, RESET_PERIODS } from "@/database/types/plan-feature.table.js";
+import {
+  ENFORCEMENTS,
+  type Enforcement,
+  RESET_PERIODS,
+  type ResetPeriod,
+} from "@/database/types/plan-feature.table.js";
 
 import { isCurrencyCode } from "./currencies.js";
 
@@ -193,4 +198,40 @@ export function toPlanResponse(plan: Plan): PlanResponse {
     created_at: plan.created_at.toISOString(),
     updated_at: plan.updated_at.toISOString(),
   };
+}
+
+/** An entitlement row joined with its feature's key, name and type. */
+export interface PlanEntitlementRow {
+  feature_id: string;
+  key: string;
+  name: string;
+  type: FeatureType;
+  is_enabled: boolean;
+  limit_value: number | null;
+  reset_period: ResetPeriod;
+  enforcement: Enforcement | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export function toPlanEntitlementResponse(row: PlanEntitlementRow): PlanEntitlementResponse {
+  return {
+    feature_id: row.feature_id,
+    key: row.key,
+    name: row.name,
+    type: row.type,
+    is_enabled: row.is_enabled,
+    limit_value: row.limit_value,
+    reset_period: row.reset_period,
+    enforcement: row.enforcement,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+export function toPlanDetailResponse(
+  plan: Plan,
+  entitlements: PlanEntitlementRow[]
+): PlanDetailResponse {
+  return { ...toPlanResponse(plan), features: entitlements.map(toPlanEntitlementResponse) };
 }
