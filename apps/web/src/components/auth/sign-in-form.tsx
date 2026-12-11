@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 
 function signInErrorMessage(error: unknown): string {
   if (isApiError(error)) {
@@ -54,7 +55,7 @@ export function SignInForm() {
       </Field>
       <Field name="password">
         <FieldLabel>Password</FieldLabel>
-        <Input autoComplete="current-password" required type="password" />
+        <PasswordInput autoComplete="current-password" required />
         <FieldError />
       </Field>
       <Button loading={signIn.isPending} type="submit">
