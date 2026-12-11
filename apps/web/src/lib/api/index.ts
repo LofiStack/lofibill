@@ -4,3 +4,4 @@ export { ApiError, isApiError } from "./errors";
 export { featureApi } from "./feature";
 export { planApi } from "./plan";
 export { tenantApi } from "./tenant";
+export { userApi } from "./user";

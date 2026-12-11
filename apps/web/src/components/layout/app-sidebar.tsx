@@ -1,4 +1,4 @@
-import { Building2Icon, LayoutDashboardIcon } from "lucide-react";
+import { Building2Icon, LayoutDashboardIcon, UsersIcon } from "lucide-react";
 
 import { AppSidebarButton } from "@/components/layout/app-sidebar-button";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -17,6 +17,7 @@ import {
 const navItems = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, exact: true },
   { title: "Tenants", href: "/dashboard/tenants", icon: Building2Icon },
+  { title: "Users", href: "/dashboard/users", icon: UsersIcon },
 ];
 
 export function AppSidebar() {
