@@ -8,16 +8,12 @@ import { z } from "zod";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import {
-  BILLING_INTERVALS,
-  CURRENCY_EXPONENTS,
-  type CurrencyCode,
-  isCurrencyCode,
-} from "@lofibill/contract/common";
+import { BILLING_INTERVALS, CURRENCY_EXPONENTS, isCurrencyCode } from "@lofibill/contract/common";
 import { createPlanSchema, type PlanResponse } from "@lofibill/contract/staff";
 
 import { useCreatePlan, useUpdatePlan } from "@/hooks/use-plans";
 import { isApiError } from "@/lib/api";
+import { CURRENCY_ITEMS } from "@/lib/currency-items";
 import { majorToMinor, minorToMajor } from "@/lib/money";
 
 import { FormCombobox } from "@/components/form/form-combobox";
@@ -40,9 +36,6 @@ import {
 import { Form } from "@/components/ui/form";
 import { toastManager } from "@/components/ui/toast";
 
-const CURRENCY_ITEMS = (Object.keys(CURRENCY_EXPONENTS) as CurrencyCode[])
-  .sort()
-  .map((code) => ({ value: code, label: code }));
 const INTERVAL_ITEMS = BILLING_INTERVALS.map((value) => ({ value, label: value }));
 
 const wholeNumber = (min: number, max: number) =>

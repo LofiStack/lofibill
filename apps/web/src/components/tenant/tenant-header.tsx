@@ -16,6 +16,7 @@ export function TenantHeader({ tenantId }: { tenantId: string }) {
   const tabs = [
     { title: "Plans", href: `${base}/plans` },
     { title: "Features", href: `${base}/features` },
+    { title: "Accounts", href: `${base}/accounts` },
   ];
 
   return (
