@@ -1,4 +1,4 @@
-import { LayoutDashboardIcon } from "lucide-react";
+import { Building2Icon, LayoutDashboardIcon } from "lucide-react";
 
 import { AppSidebarButton } from "@/components/layout/app-sidebar-button";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -14,7 +14,10 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar";
 
-const navItems = [{ title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon }];
+const navItems = [
+  { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, exact: true },
+  { title: "Tenants", href: "/dashboard/tenants", icon: Building2Icon },
+];
 
 export function AppSidebar() {
   return (
@@ -31,7 +34,7 @@ export function AppSidebar() {
             <SidebarMenu>
               {navItems.map((item) => (
                 <SidebarMenuItem key={item.href}>
-                  <AppSidebarButton href={item.href} title={item.title}>
+                  <AppSidebarButton exact={item.exact} href={item.href} title={item.title}>
                     <item.icon aria-hidden="true" />
                     <span>{item.title}</span>
                   </AppSidebarButton>
