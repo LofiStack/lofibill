@@ -1,10 +1,12 @@
 "use client";
 
-import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
+import { ChevronsUpDownIcon, KeyRoundIcon, LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useState } from "react";
 
 import { useAuth, useSignOut } from "@/hooks/use-auth";
 
+import { ChangePasswordDialog } from "@/components/auth/change-password-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Menu,
@@ -32,6 +34,7 @@ export function UserMenu() {
   const user = useAuth();
   const { theme, setTheme } = useTheme();
   const signOut = useSignOut();
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   return (
     <SidebarMenu>
@@ -57,12 +60,17 @@ export function UserMenu() {
               </MenuRadioGroup>
             </MenuGroup>
             <MenuSeparator />
+            <MenuItem onClick={() => setPasswordOpen(true)}>
+              <KeyRoundIcon aria-hidden="true" />
+              Change password
+            </MenuItem>
             <MenuItem onClick={() => signOut.mutate()}>
               <LogOutIcon aria-hidden="true" />
               Sign out
             </MenuItem>
           </MenuPopup>
         </Menu>
+        <ChangePasswordDialog onOpenChange={setPasswordOpen} open={passwordOpen} />
       </SidebarMenuItem>
     </SidebarMenu>
   );

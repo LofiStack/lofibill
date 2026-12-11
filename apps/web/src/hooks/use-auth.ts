@@ -39,3 +39,7 @@ export function useSignOut() {
     },
   });
 }
+
+export function useChangePassword() {
+  return useMutation({ mutationFn: authApi.changePassword });
+}
