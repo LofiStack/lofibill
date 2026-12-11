@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { RedirectIfSignedIn } from "@/components/auth/redirect-if-signed-in";
+import { getCurrentUser } from "@/lib/api/server";
+
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
 
@@ -8,7 +10,9 @@ export const metadata: Metadata = {
   title: "Sign in",
 };
 
-export default function SignInPage() {
+export default async function SignInPage() {
+  if (await getCurrentUser()) redirect("/dashboard");
+
   return (
     <main className="flex flex-1 items-center justify-center p-4">
       <Card className="w-full max-w-sm">
@@ -17,9 +21,7 @@ export default function SignInPage() {
           <CardDescription>Use your staff account to continue.</CardDescription>
         </CardHeader>
         <CardPanel>
-          <RedirectIfSignedIn>
-            <SignInForm />
-          </RedirectIfSignedIn>
+          <SignInForm />
         </CardPanel>
       </Card>
     </main>
