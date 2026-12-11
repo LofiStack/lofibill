@@ -6,6 +6,10 @@ import { getCurrentUser } from "@/lib/api/server";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
 
+// Reads the session cookie on every request, so the route can't be prerendered. Blocking here is
+// intended: the visitor is redirected before any page is sent, with nothing to flash.
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Sign in",
 };

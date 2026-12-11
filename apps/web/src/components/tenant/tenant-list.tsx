@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2Icon } from "lucide-react";
+import Link from "next/link";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useTenants } from "@/hooks/use-tenants";
@@ -97,7 +98,14 @@ export function TenantList() {
             <TableBody>
               {tenants.map((tenant) => (
                 <TableRow key={tenant.id}>
-                  <TableCell className="font-medium">{tenant.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link
+                      className="hover:underline"
+                      href={`/dashboard/tenants/${tenant.id}/plans`}
+                    >
+                      {tenant.name}
+                    </Link>
+                  </TableCell>
                   <TableCell className="text-muted-foreground">
                     {dateFormat.format(new Date(tenant.created_at))}
                   </TableCell>

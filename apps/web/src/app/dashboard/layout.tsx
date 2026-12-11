@@ -8,6 +8,10 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 
+// Reads the session cookie on every request, so the route can't be prerendered. Blocking here is
+// intended: the visitor is redirected before any page is sent, with nothing to flash.
+export const instant = false;
+
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
 

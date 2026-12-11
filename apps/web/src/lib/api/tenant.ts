@@ -11,6 +11,8 @@ import {
 import { apiRequest } from "./client";
 
 export const tenantApi = {
+  get: (id: string, signal?: AbortSignal) =>
+    apiRequest(tenantResponseSchema, { method: "GET", path: `/tenants/${id}`, signal }),
   list: (query: { limit?: number; cursor?: string }, signal?: AbortSignal) =>
     apiRequest(tenantListResponseSchema, { method: "GET", path: "/tenants", query, signal }),
   create: (body: CreateTenant) =>

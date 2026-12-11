@@ -4,6 +4,7 @@ import {
   infiniteQueryOptions,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 
@@ -23,6 +24,13 @@ export const tenantsQueryOptions = infiniteQueryOptions({
 
 export function useTenants() {
   return useInfiniteQuery(tenantsQueryOptions);
+}
+
+export function useTenant(id: string) {
+  return useQuery({
+    queryKey: ["tenant", id],
+    queryFn: ({ signal }) => tenantApi.get(id, signal),
+  });
 }
 
 export function useCreateTenant() {
