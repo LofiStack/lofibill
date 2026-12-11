@@ -66,7 +66,7 @@ export class UserController {
     @Res({ passthrough: true }) res: Response
   ): Promise<UserResponse> {
     const user = await this.userService.create(body);
-    res.setHeader("Location", `/users/${user.id}`);
+    res.setHeader("Location", `/v1/users/${user.id}`);
     return user;
   }
 

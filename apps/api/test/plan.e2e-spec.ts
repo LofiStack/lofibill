@@ -41,7 +41,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     ).id;
 
   const createFeature = async (tenantId: string, body: Record<string, unknown>) =>
-    (await admin.post(`/tenants/${tenantId}/features`).send(body).expect(201)).body;
+    (await admin.post(`/v1/tenants/${tenantId}/features`).send(body).expect(201)).body;
 
   /** A tenant with an `api_calls` quota, a `seats` capacity and an `sso` flag. */
   const catalog = async () => {
@@ -97,7 +97,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     const { tenantId, apiCalls, seats, sso } = await catalog();
 
     const created = await admin
-      .post(`/tenants/${tenantId}/plans`)
+      .post(`/v1/tenants/${tenantId}/plans`)
       .send(
         planBody({
           trial_days: 14,
@@ -116,7 +116,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       .expect(201);
 
     const plan = created.body;
-    expect(created.headers.location).toBe(`/tenants/${tenantId}/plans/${plan.id}`);
+    expect(created.headers.location).toBe(`/v1/tenants/${tenantId}/plans/${plan.id}`);
     expect(plan).toMatchObject({
       code: "pro-monthly",
       currency: "USD",
@@ -146,9 +146,12 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     ]);
 
     // Edit the plan and one entitlement, then drop another.
-    await admin.patch(`/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 3900 }).expect(200);
+    await admin
+      .patch(`/v1/tenants/${tenantId}/plans/${plan.id}`)
+      .send({ amount: 3900 })
+      .expect(200);
     const upserted = await admin
-      .put(`/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
+      .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
       .send({ limit_value: null, reset_period: "billing_cycle", enforcement: "soft" })
       .expect(200);
     expect(upserted.body).toMatchObject({
@@ -156,11 +159,11 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       limit_value: null,
       enforcement: "soft",
     });
-    await admin.delete(`/tenants/${tenantId}/plans/${plan.id}/features/${seats.id}`).expect(204);
+    await admin.delete(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${seats.id}`).expect(204);
     // Removing it again is a no-op.
-    await admin.delete(`/tenants/${tenantId}/plans/${plan.id}/features/${seats.id}`).expect(204);
+    await admin.delete(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${seats.id}`).expect(204);
 
-    const read = await viewer.get(`/tenants/${tenantId}/plans/${plan.id}`).expect(200);
+    const read = await viewer.get(`/v1/tenants/${tenantId}/plans/${plan.id}`).expect(200);
     expect(read.body.amount).toBe(3900);
     expect(read.body.features.map((f: { key: string }) => f.key)).toEqual(["api_calls", "sso"]);
     expect(read.body.features[0]).toMatchObject({
@@ -171,35 +174,36 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
 
   it("gives a Viewer 200 on reads and 403 on every write", async () => {
     const { tenantId, apiCalls } = await catalog();
-    const plan = (await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(201)).body;
+    const plan = (await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(201))
+      .body;
 
-    await viewer.get(`/tenants/${tenantId}/plans`).expect(200);
-    await viewer.get(`/tenants/${tenantId}/plans/${plan.id}`).expect(200);
-    await viewer.get(`/tenants/${tenantId}/features`).expect(200);
-    await viewer.get(`/tenants/${tenantId}/features/${apiCalls.id}`).expect(200);
+    await viewer.get(`/v1/tenants/${tenantId}/plans`).expect(200);
+    await viewer.get(`/v1/tenants/${tenantId}/plans/${plan.id}`).expect(200);
+    await viewer.get(`/v1/tenants/${tenantId}/features`).expect(200);
+    await viewer.get(`/v1/tenants/${tenantId}/features/${apiCalls.id}`).expect(200);
 
     await viewer
-      .post(`/tenants/${tenantId}/plans`)
+      .post(`/v1/tenants/${tenantId}/plans`)
       .send(planBody({ code: "x" }))
       .expect(403);
-    await viewer.patch(`/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(403);
-    await viewer.post(`/tenants/${tenantId}/plans/${plan.id}/archive`).expect(403);
+    await viewer.patch(`/v1/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(403);
+    await viewer.post(`/v1/tenants/${tenantId}/plans/${plan.id}/archive`).expect(403);
     await viewer
-      .put(`/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
+      .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
       .send({ limit_value: 1, reset_period: "day", enforcement: "hard" })
       .expect(403);
     await viewer
-      .delete(`/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
+      .delete(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
       .expect(403);
     await viewer
-      .post(`/tenants/${tenantId}/features`)
+      .post(`/v1/tenants/${tenantId}/features`)
       .send({ key: "x", name: "x", type: "flag" })
       .expect(403);
     await viewer
-      .patch(`/tenants/${tenantId}/features/${apiCalls.id}`)
+      .patch(`/v1/tenants/${tenantId}/features/${apiCalls.id}`)
       .send({ name: "x" })
       .expect(403);
-    await viewer.post(`/tenants/${tenantId}/features/${apiCalls.id}/archive`).expect(403);
+    await viewer.post(`/v1/tenants/${tenantId}/features/${apiCalls.id}/archive`).expect(403);
   });
 
   describe("entitlement terms must fit the feature's type", () => {
@@ -217,15 +221,15 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       const features = await catalog();
       const feature = features[which];
       const plan = (
-        await admin.post(`/tenants/${features.tenantId}/plans`).send(planBody()).expect(201)
+        await admin.post(`/v1/tenants/${features.tenantId}/plans`).send(planBody()).expect(201)
       ).body;
 
       await admin
-        .put(`/tenants/${features.tenantId}/plans/${plan.id}/features/${feature.id}`)
+        .put(`/v1/tenants/${features.tenantId}/plans/${plan.id}/features/${feature.id}`)
         .send(terms)
         .expect(400);
       await admin
-        .post(`/tenants/${features.tenantId}/plans`)
+        .post(`/v1/tenants/${features.tenantId}/plans`)
         .send(planBody({ code: "other", features: [{ feature_id: feature.id, ...terms }] }))
         .expect(400);
     });
@@ -234,7 +238,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       const { tenantId, apiCalls, sso } = await catalog();
 
       await admin
-        .post(`/tenants/${tenantId}/plans`)
+        .post(`/v1/tenants/${tenantId}/plans`)
         .send(
           planBody({
             features: [
@@ -245,7 +249,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
         )
         .expect(400);
 
-      const plans = await admin.get(`/tenants/${tenantId}/plans`).expect(200);
+      const plans = await admin.get(`/v1/tenants/${tenantId}/plans`).expect(200);
       expect(plans.body.data).toEqual([]);
     });
   });
@@ -255,64 +259,66 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       const { tenantId, apiCalls, sso } = await catalog();
       const plan = (
         await admin
-          .post(`/tenants/${tenantId}/plans`)
+          .post(`/v1/tenants/${tenantId}/plans`)
           .send(planBody({ features: [{ feature_id: sso.id }] }))
           .expect(201)
       ).body;
 
-      await admin.post(`/tenants/${tenantId}/features/${sso.id}/archive`).expect(200);
+      await admin.post(`/v1/tenants/${tenantId}/features/${sso.id}/archive`).expect(200);
       const archived = await admin
-        .post(`/tenants/${tenantId}/features/${apiCalls.id}/archive`)
+        .post(`/v1/tenants/${tenantId}/features/${apiCalls.id}/archive`)
         .expect(200);
       expect(archived.body).toMatchObject({ status: "Archived", archived_at: expect.any(String) });
 
       await admin
-        .put(`/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
+        .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${apiCalls.id}`)
         .send({ limit_value: 1, reset_period: "day", enforcement: "hard" })
         .expect(409);
       await admin
-        .post(`/tenants/${tenantId}/plans`)
+        .post(`/v1/tenants/${tenantId}/plans`)
         .send(planBody({ code: "other", features: [{ feature_id: sso.id }] }))
         .expect(409);
 
-      const read = await admin.get(`/tenants/${tenantId}/plans/${plan.id}`).expect(200);
+      const read = await admin.get(`/v1/tenants/${tenantId}/plans/${plan.id}`).expect(200);
       expect(read.body.features).toEqual([expect.objectContaining({ key: "sso" })]);
     });
 
     it("freezes an archived plan until it is unarchived, idempotently", async () => {
       const { tenantId, sso } = await catalog();
-      const plan = (await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(201))
+      const plan = (await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(201))
         .body;
 
-      await admin.post(`/tenants/${tenantId}/plans/${plan.id}/archive`).expect(200);
-      const again = await admin.post(`/tenants/${tenantId}/plans/${plan.id}/archive`).expect(200);
+      await admin.post(`/v1/tenants/${tenantId}/plans/${plan.id}/archive`).expect(200);
+      const again = await admin
+        .post(`/v1/tenants/${tenantId}/plans/${plan.id}/archive`)
+        .expect(200);
       expect(again.body.status).toBe("Archived");
 
-      await admin.patch(`/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(409);
+      await admin.patch(`/v1/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(409);
       await admin
-        .put(`/tenants/${tenantId}/plans/${plan.id}/features/${sso.id}`)
+        .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${sso.id}`)
         .send({})
         .expect(409);
 
-      await admin.post(`/tenants/${tenantId}/plans/${plan.id}/unarchive`).expect(200);
-      await admin.patch(`/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(200);
+      await admin.post(`/v1/tenants/${tenantId}/plans/${plan.id}/unarchive`).expect(200);
+      await admin.patch(`/v1/tenants/${tenantId}/plans/${plan.id}`).send({ amount: 1 }).expect(200);
     });
 
     it("hides archived rows from the default lists", async () => {
       const { tenantId, apiCalls } = await catalog();
-      const plan = (await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(201))
+      const plan = (await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(201))
         .body;
-      await admin.post(`/tenants/${tenantId}/plans/${plan.id}/archive`).expect(200);
-      await admin.post(`/tenants/${tenantId}/features/${apiCalls.id}/archive`).expect(200);
+      await admin.post(`/v1/tenants/${tenantId}/plans/${plan.id}/archive`).expect(200);
+      await admin.post(`/v1/tenants/${tenantId}/features/${apiCalls.id}/archive`).expect(200);
 
-      const plans = await admin.get(`/tenants/${tenantId}/plans`).expect(200);
+      const plans = await admin.get(`/v1/tenants/${tenantId}/plans`).expect(200);
       expect(plans.body.data).toEqual([]);
       const archivedPlans = await admin
-        .get(`/tenants/${tenantId}/plans?status=Archived`)
+        .get(`/v1/tenants/${tenantId}/plans?status=Archived`)
         .expect(200);
       expect(archivedPlans.body.data.map((p: { id: string }) => p.id)).toEqual([plan.id]);
 
-      const features = await admin.get(`/tenants/${tenantId}/features`).expect(200);
+      const features = await admin.get(`/v1/tenants/${tenantId}/features`).expect(200);
       expect(features.body.data.map((f: { key: string }) => f.key)).toEqual(["seats", "sso"]);
     });
   });
@@ -321,39 +327,39 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     it("404s for an unknown tenant on every kind of route", async () => {
       const unknown = randomUUID();
 
-      await admin.get(`/tenants/${unknown}/plans`).expect(404);
-      await admin.get(`/tenants/${unknown}/features`).expect(404);
-      await admin.post(`/tenants/${unknown}/plans`).send(planBody()).expect(404);
+      await admin.get(`/v1/tenants/${unknown}/plans`).expect(404);
+      await admin.get(`/v1/tenants/${unknown}/features`).expect(404);
+      await admin.post(`/v1/tenants/${unknown}/plans`).send(planBody()).expect(404);
       await admin
-        .post(`/tenants/${unknown}/features`)
+        .post(`/v1/tenants/${unknown}/features`)
         .send({ key: "sso", name: "SSO", type: "flag" })
         .expect(404);
-      await admin.get(`/tenants/${unknown}/plans/${randomUUID()}`).expect(404);
+      await admin.get(`/v1/tenants/${unknown}/plans/${randomUUID()}`).expect(404);
     });
 
     it("404s for another tenant's plan or feature", async () => {
       const mine = await catalog();
       const theirs = await catalog();
       const theirPlan = (
-        await admin.post(`/tenants/${theirs.tenantId}/plans`).send(planBody()).expect(201)
+        await admin.post(`/v1/tenants/${theirs.tenantId}/plans`).send(planBody()).expect(201)
       ).body;
       const myPlan = (
-        await admin.post(`/tenants/${mine.tenantId}/plans`).send(planBody()).expect(201)
+        await admin.post(`/v1/tenants/${mine.tenantId}/plans`).send(planBody()).expect(201)
       ).body;
 
-      await admin.get(`/tenants/${mine.tenantId}/plans/${theirPlan.id}`).expect(404);
+      await admin.get(`/v1/tenants/${mine.tenantId}/plans/${theirPlan.id}`).expect(404);
       await admin
-        .patch(`/tenants/${mine.tenantId}/plans/${theirPlan.id}`)
+        .patch(`/v1/tenants/${mine.tenantId}/plans/${theirPlan.id}`)
         .send({ amount: 1 })
         .expect(404);
-      await admin.get(`/tenants/${mine.tenantId}/features/${theirs.sso.id}`).expect(404);
+      await admin.get(`/v1/tenants/${mine.tenantId}/features/${theirs.sso.id}`).expect(404);
       // My plan can't be given their feature, by PUT or on create.
       await admin
-        .put(`/tenants/${mine.tenantId}/plans/${myPlan.id}/features/${theirs.sso.id}`)
+        .put(`/v1/tenants/${mine.tenantId}/plans/${myPlan.id}/features/${theirs.sso.id}`)
         .send({})
         .expect(404);
       await admin
-        .post(`/tenants/${mine.tenantId}/plans`)
+        .post(`/v1/tenants/${mine.tenantId}/plans`)
         .send(planBody({ code: "other", features: [{ feature_id: theirs.sso.id }] }))
         .expect(400);
     });
@@ -363,14 +369,14 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
     it("409s for a duplicate plan code or feature key in the same tenant only", async () => {
       const { tenantId } = await catalog();
       const other = await createTenant();
-      await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(201);
+      await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(201);
 
-      await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(409);
+      await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(409);
       await admin
-        .post(`/tenants/${tenantId}/features`)
+        .post(`/v1/tenants/${tenantId}/features`)
         .send({ key: "sso", name: "SSO", type: "flag" })
         .expect(409);
-      await admin.post(`/tenants/${other}/plans`).send(planBody()).expect(201);
+      await admin.post(`/v1/tenants/${other}/plans`).send(planBody()).expect(201);
     });
 
     it.each([
@@ -379,26 +385,32 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       ["an unknown field", { status: "Archived" }],
     ])("400s for a plan with %s", async (_name, overrides) => {
       const { tenantId } = await catalog();
-      await admin.post(`/tenants/${tenantId}/plans`).send(planBody(overrides)).expect(400);
+      await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody(overrides)).expect(400);
     });
 
     it("400s when trying to change a plan's code or currency, or a feature's key or type", async () => {
       const { tenantId, sso } = await catalog();
-      const plan = (await admin.post(`/tenants/${tenantId}/plans`).send(planBody()).expect(201))
+      const plan = (await admin.post(`/v1/tenants/${tenantId}/plans`).send(planBody()).expect(201))
         .body;
 
-      await admin.patch(`/tenants/${tenantId}/plans/${plan.id}`).send({ code: "new" }).expect(400);
       await admin
-        .patch(`/tenants/${tenantId}/plans/${plan.id}`)
+        .patch(`/v1/tenants/${tenantId}/plans/${plan.id}`)
+        .send({ code: "new" })
+        .expect(400);
+      await admin
+        .patch(`/v1/tenants/${tenantId}/plans/${plan.id}`)
         .send({ currency: "EUR" })
         .expect(400);
-      await admin.patch(`/tenants/${tenantId}/features/${sso.id}`).send({ key: "new" }).expect(400);
       await admin
-        .patch(`/tenants/${tenantId}/features/${sso.id}`)
+        .patch(`/v1/tenants/${tenantId}/features/${sso.id}`)
+        .send({ key: "new" })
+        .expect(400);
+      await admin
+        .patch(`/v1/tenants/${tenantId}/features/${sso.id}`)
         .send({ type: "quota" })
         .expect(400);
       await admin
-        .patch(`/tenants/${tenantId}/features/${sso.id}`)
+        .patch(`/v1/tenants/${tenantId}/features/${sso.id}`)
         .send({ unit: "seat" })
         .expect(400);
     });
@@ -413,26 +425,28 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
       ["c", "month"],
     ] as const) {
       const res = await admin
-        .post(`/tenants/${tenantId}/plans`)
+        .post(`/v1/tenants/${tenantId}/plans`)
         .send(planBody({ code, billing_interval: interval }))
         .expect(201);
       ids.push(res.body.id);
     }
 
-    const first = await admin.get(`/tenants/${tenantId}/plans?limit=2`).expect(200);
+    const first = await admin.get(`/v1/tenants/${tenantId}/plans?limit=2`).expect(200);
     expect(first.body.data.map((p: { id: string }) => p.id)).toEqual(ids.slice(0, 2));
     expect(first.body.next_cursor).toBe(ids[1]);
     expect(first.body.data[0]).not.toHaveProperty("features");
 
     const second = await admin
-      .get(`/tenants/${tenantId}/plans?limit=2&cursor=${first.body.next_cursor}`)
+      .get(`/v1/tenants/${tenantId}/plans?limit=2&cursor=${first.body.next_cursor}`)
       .expect(200);
     expect(second.body.data.map((p: { id: string }) => p.id)).toEqual([ids[2]]);
     expect(second.body.next_cursor).toBeNull();
 
-    const yearly = await admin.get(`/tenants/${tenantId}/plans?billing_interval=year`).expect(200);
+    const yearly = await admin
+      .get(`/v1/tenants/${tenantId}/plans?billing_interval=year`)
+      .expect(200);
     expect(yearly.body.data.map((p: { code: string }) => p.code)).toEqual(["b"]);
-    const euro = await admin.get(`/tenants/${tenantId}/plans?currency=eur`).expect(200);
+    const euro = await admin.get(`/v1/tenants/${tenantId}/plans?currency=eur`).expect(200);
     expect(euro.body.data).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { pinoHttp } from "pino-http";
 
-import { StandardSchemaValidationPipe } from "@nestjs/common";
+import { StandardSchemaValidationPipe, VersioningType } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
@@ -72,4 +72,9 @@ export function configureApp(app: NestExpressApplication): void {
   app.useBodyParser("urlencoded", { extended: true, limit: BODY_LIMIT });
 
   app.useGlobalPipes(new StandardSchemaValidationPipe());
+
+  // Routes live under /v1/... A controller or route with no @Version() is v1; a breaking change ships
+  // as a new version next to it (`@Version("2")`), and old clients keep working. Routes that must not
+  // move, like the root sample, opt out with `VERSION_NEUTRAL`.
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
 }
