@@ -1,4 +1,4 @@
-import { healthResponseSchema } from "@lofibill/contract";
+import { healthResponseSchema } from "@lofibill/contract/sdk";
 
 import type { Http } from "./http.js";
 
