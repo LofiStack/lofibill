@@ -1,12 +1,14 @@
 import type { Generated, GeneratedAlways, Insertable, Selectable, Updateable } from "kysely";
 
-/** `billing_cycle` follows the subscription's own period start. `none` never resets. */
-export const RESET_PERIODS = ["none", "day", "week", "month", "year", "billing_cycle"] as const;
-export type ResetPeriod = (typeof RESET_PERIODS)[number];
+// The allowed values live in the contract, shared with the schemas and the web app.
+export {
+  ENFORCEMENTS,
+  type Enforcement,
+  RESET_PERIODS,
+  type ResetPeriod,
+} from "@lofibill/contract/common";
 
-/** `hard` denies at the limit. `soft` allows and records the overage. */
-export const ENFORCEMENTS = ["hard", "soft"] as const;
-export type Enforcement = (typeof ENFORCEMENTS)[number];
+import type { Enforcement, ResetPeriod } from "@lofibill/contract/common";
 
 /**
  * Describes the `plan_feature` table to Kysely: one entitlement, a feature a plan includes. Use

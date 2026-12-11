@@ -1,0 +1,70 @@
+import { z } from "zod";
+
+import { MAX_PAGE_SIZE, USER_ROLES, USER_STATUSES } from "../common/index.js";
+import { passwordMustNotContainEmail, passwordSchema } from "./password.js";
+
+const roleSchema = z.enum(USER_ROLES);
+const statusSchema = z.enum(USER_STATUSES);
+
+const userFields = z.strictObject({
+  name: z.string().trim().min(1).max(200).meta({ example: "Ada Lovelace" }),
+  // Trim and lowercase first: the table's CHECK rejects an email that isn't lowercase.
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.email())
+    .meta({ description: "Stored lowercase.", example: "ada@example.com" }),
+  password: passwordSchema,
+  role: roleSchema.optional(),
+  status: statusSchema.optional(),
+  email_verified: z.boolean().optional(),
+});
+
+export const createUserSchema = userFields
+  .check(passwordMustNotContainEmail)
+  .meta({ id: "CreateUser" });
+export type CreateUser = z.infer<typeof createUserSchema>;
+
+// Derived from the same fields so the two can't drift. `.partial()` keeps the strictness and the
+// rules, but not the `id`, so it gets its own.
+export const updateUserSchema = userFields
+  .partial()
+  .check(passwordMustNotContainEmail)
+  .refine((body) => Object.keys(body).length > 0, { message: "Send at least one field to update" })
+  .meta({ id: "UpdateUser" });
+export type UpdateUser = z.infer<typeof updateUserSchema>;
+
+export const userIdSchema = z.uuid();
+
+export const listUsersQuerySchema = z
+  .strictObject({
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(20),
+    cursor: z.uuid().optional().meta({ description: "`next_cursor` from the previous page." }),
+    role: roleSchema.optional(),
+    status: statusSchema.optional(),
+  })
+  .meta({ id: "ListUsersQuery" });
+export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
+
+export const userResponseSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    email: z.string(),
+    role: roleSchema,
+    email_verified: z.boolean(),
+    status: statusSchema,
+    created_at: z.iso.datetime(),
+    updated_at: z.iso.datetime(),
+  })
+  .meta({ id: "User" });
+export type UserResponse = z.infer<typeof userResponseSchema>;
+
+export const userListResponseSchema = z
+  .object({
+    data: z.array(userResponseSchema),
+    next_cursor: z.uuid().nullable().meta({ description: "Null on the last page." }),
+  })
+  .meta({ id: "UserList" });
+export type UserListResponse = z.infer<typeof userListResponseSchema>;

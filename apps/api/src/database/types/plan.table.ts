@@ -1,10 +1,14 @@
 import type { Generated, GeneratedAlways, Insertable, Selectable, Updateable } from "kysely";
 
-export const BILLING_INTERVALS = ["day", "week", "month", "year"] as const;
-export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+// The allowed values live in the contract, shared with the schemas and the web app.
+export {
+  BILLING_INTERVALS,
+  type BillingInterval,
+  PLAN_STATUSES,
+  type PlanStatus,
+} from "@lofibill/contract/common";
 
-export const PLAN_STATUSES = ["Active", "Archived"] as const;
-export type PlanStatus = (typeof PLAN_STATUSES)[number];
+import type { BillingInterval, PlanStatus } from "@lofibill/contract/common";
 
 /** Describes the `plan` table to Kysely. Use `Plan`, `PlanInsert` and `PlanUpdate` below. */
 export interface PlanTable {

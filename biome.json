@@ -110,5 +110,41 @@
         }
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/sdk/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@lofibill/contract/staff": "The sdk is for tenants' apps: it may only import @lofibill/contract/sdk and /common."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/web/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@lofibill/contract/sdk": "The web app is staff-only: it may only import @lofibill/contract/staff and /common."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

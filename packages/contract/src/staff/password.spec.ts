@@ -1,4 +1,6 @@
-import { containsEmailName, isCommonPassword, passwordSchema } from "./password.schema.js";
+import { describe, expect, it } from "vitest";
+
+import { containsEmailName, isCommonPassword, passwordSchema } from "./password.js";
 
 describe("passwordSchema", () => {
   it("accepts a password that meets every rule", () => {

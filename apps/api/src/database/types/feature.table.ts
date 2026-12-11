@@ -1,14 +1,14 @@
 import type { Generated, GeneratedAlways, Insertable, Selectable, Updateable } from "kysely";
 
-/**
- * `flag` is on or off. `quota` is an amount used over a period that resets (`api_calls`).
- * `capacity` caps how many exist at once and never resets (`seats`).
- */
-export const FEATURE_TYPES = ["flag", "quota", "capacity"] as const;
-export type FeatureType = (typeof FEATURE_TYPES)[number];
+// The allowed values live in the contract, shared with the schemas and the web app.
+export {
+  FEATURE_STATUSES,
+  FEATURE_TYPES,
+  type FeatureStatus,
+  type FeatureType,
+} from "@lofibill/contract/common";
 
-export const FEATURE_STATUSES = ["Active", "Archived"] as const;
-export type FeatureStatus = (typeof FEATURE_STATUSES)[number];
+import type { FeatureStatus, FeatureType } from "@lofibill/contract/common";
 
 /** Describes the `feature` table to Kysely. Use `Feature`, `FeatureInsert` and `FeatureUpdate` below. */
 export interface FeatureTable {

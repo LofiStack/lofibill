@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest";
+
 import { CURRENCY_EXPONENTS, type CurrencyCode, isCurrencyCode } from "./currencies.js";
 
 describe("currencies", () => {

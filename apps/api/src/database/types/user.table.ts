@@ -1,10 +1,14 @@
 import type { Generated, GeneratedAlways, Insertable, Selectable, Updateable } from "kysely";
 
-export const USER_ROLES = ["SuperAdmin", "Admin", "Viewer"] as const;
-export type UserRole = (typeof USER_ROLES)[number];
+// The allowed values live in the contract, shared with the schemas and the web app.
+export {
+  USER_ROLES,
+  USER_STATUSES,
+  type UserRole,
+  type UserStatus,
+} from "@lofibill/contract/common";
 
-export const USER_STATUSES = ["Active", "Suspended"] as const;
-export type UserStatus = (typeof USER_STATUSES)[number];
+import type { UserRole, UserStatus } from "@lofibill/contract/common";
 
 /**
  * Describes the `user` table to Kysely. Field names are snake_case, exactly as in Postgres and in

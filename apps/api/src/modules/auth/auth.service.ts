@@ -1,12 +1,13 @@
 import { PasswordHasher, SignInService } from "@nestjs/authentication";
 import { BadRequestException, Injectable } from "@nestjs/common";
 
+import { containsEmailName } from "@lofibill/contract/staff";
+
 import type { UserPublic } from "@/database/types/user.table.js";
 import { UserRepository } from "@/modules/user/user.repository.js";
 
 import type { ChangePassword } from "./auth.dto.js";
 import { CredentialsService } from "./credentials.service.js";
-import { containsEmailName } from "./password.schema.js";
 
 @Injectable()
 export class AuthService {
