@@ -1,24 +1,13 @@
 "use client";
 
 import { ChevronsUpDownIcon, KeyRoundIcon, LogOutIcon } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useState } from "react";
 
 import { useAuth, useSignOut } from "@/hooks/use-auth";
 
 import { ChangePasswordDialog } from "@/components/auth/change-password-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
 function initials(name: string): string {
@@ -32,7 +21,6 @@ function initials(name: string): string {
 
 export function UserMenu() {
   const user = useAuth();
-  const { theme, setTheme } = useTheme();
   const signOut = useSignOut();
   const [passwordOpen, setPasswordOpen] = useState(false);
 
@@ -51,20 +39,11 @@ export function UserMenu() {
             <ChevronsUpDownIcon aria-hidden="true" className="ms-auto" />
           </MenuTrigger>
           <MenuPopup align="end" side="top">
-            <MenuGroup>
-              <MenuGroupLabel>Theme</MenuGroupLabel>
-              <MenuRadioGroup onValueChange={setTheme} value={theme ?? "system"}>
-                <MenuRadioItem value="light">Light</MenuRadioItem>
-                <MenuRadioItem value="dark">Dark</MenuRadioItem>
-                <MenuRadioItem value="system">System</MenuRadioItem>
-              </MenuRadioGroup>
-            </MenuGroup>
-            <MenuSeparator />
             <MenuItem onClick={() => setPasswordOpen(true)}>
               <KeyRoundIcon aria-hidden="true" />
               Change password
             </MenuItem>
-            <MenuItem onClick={() => signOut.mutate()}>
+            <MenuItem onClick={() => signOut.mutate()} variant="destructive">
               <LogOutIcon aria-hidden="true" />
               Sign out
             </MenuItem>
