@@ -1,22 +1,15 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 
 import { cn } from "@/lib/utils";
 import { TanstackQueryProvider } from "@/providers/tanstack-query-provider";
 
 import "./globals.css";
 
-const interHeading = Inter({ subsets: ["latin"], variable: "--font-heading" });
+const fontSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const fontMono = Geist_Mono({
+  variable: "--font-mono",
   subsets: ["latin"],
 });
 
@@ -29,15 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={cn(
-        "h-full",
-        "antialiased",
-        geistSans.variable,
-        geistMono.variable,
-        "font-sans",
-        inter.variable,
-        interHeading.variable
-      )}
+      className={cn("h-full", "antialiased", "font-sans", fontSans.variable, fontMono.variable)}
     >
       <body className="flex min-h-full flex-col">
         <TanstackQueryProvider>{children}</TanstackQueryProvider>

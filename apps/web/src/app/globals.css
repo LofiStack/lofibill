@@ -242,7 +242,4 @@
   pre {
     font-family: var(--font-mono);
   }
-  html {
-    @apply font-sans;
-  }
 }
