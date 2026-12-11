@@ -3,7 +3,7 @@
 import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 
-import { useMe, useSignOut } from "@/hooks/use-auth";
+import { useAuth, useSignOut } from "@/hooks/use-auth";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -29,11 +29,9 @@ function initials(name: string): string {
 }
 
 export function UserMenu() {
-  const { data: user } = useMe();
+  const user = useAuth();
   const { theme, setTheme } = useTheme();
   const signOut = useSignOut();
-
-  if (!user) return null;
 
   return (
     <SidebarMenu>

@@ -1,22 +1,27 @@
 import { redirect } from "next/navigation";
 
 import { getCurrentUser } from "@/lib/api/server";
+import { AuthProvider } from "@/providers/auth-provider";
 
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  if (!(await getCurrentUser())) redirect("/");
+  const user = await getCurrentUser();
+
+  if (!user) redirect("/");
 
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger />
-        </header>
-        {children}
-      </SidebarInset>
-    </SidebarProvider>
+    <AuthProvider user={user}>
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset>
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+            <SidebarTrigger />
+          </header>
+          {children}
+        </SidebarInset>
+      </SidebarProvider>
+    </AuthProvider>
   );
 }

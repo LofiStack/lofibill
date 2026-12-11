@@ -1,31 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useContext } from "react";
 
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { authApi } from "@/lib/api";
+import { AuthContext } from "@/providers/auth-provider";
 
-export const meQueryOptions = queryOptions({
-  queryKey: ["auth", "me"],
-  queryFn: ({ signal }) => authApi.me(signal),
-  // A 401 means "signed out", not a transient failure worth retrying.
-  retry: false,
-});
-
-/** The signed-in staff user. The query errors with a 401 `ApiError` when there is no session. */
-export function useMe() {
-  return useQuery(meQueryOptions);
+/** The signed-in staff user. Only usable under `AuthProvider` (the dashboard layout). */
+export function useAuth() {
+  const user = useContext(AuthContext);
+  if (!user) throw new Error("useAuth must be used within AuthProvider");
+  return user;
 }
 
 export function useSignIn() {
-  const queryClient = useQueryClient();
   const router = useRouter();
 
   return useMutation({
     mutationFn: authApi.signIn,
-    onSuccess: (user) => {
-      queryClient.setQueryData(meQueryOptions.queryKey, user);
+    onSuccess: () => {
       router.replace("/dashboard");
     },
   });
