@@ -9,13 +9,19 @@ export {
   createTenantSchema,
   type ListTenantsQuery,
   listTenantsQuerySchema,
+  type RotateApiKeys,
+  rotateApiKeysSchema,
+  type TenantApiKeysResponse,
   type TenantCreatedResponse,
   type TenantListResponse,
   type TenantResponse,
+  tenantApiKeysResponseSchema,
   tenantCreatedResponseSchema,
   tenantIdSchema,
   tenantListResponseSchema,
   tenantResponseSchema,
+  type UpdateTenant,
+  updateTenantSchema,
 } from "@lofibill/contract/staff";
 
 export function toTenantResponse(tenant: TenantPublic): TenantResponse {

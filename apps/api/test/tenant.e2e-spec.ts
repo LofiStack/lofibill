@@ -147,4 +147,151 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
       expect(JSON.stringify(res.body)).not.toMatch(/api_key|lb_/);
     });
   });
+
+  describe("PATCH /tenants/:id", () => {
+    it("renames the tenant and returns it", async () => {
+      const tenant = await create();
+      const newName = name();
+
+      const res = await superAdmin
+        .patch(`/v1/tenants/${tenant.id}`)
+        .send({ name: ` ${newName} ` })
+        .expect(200);
+
+      expect(res.body).toMatchObject({ id: tenant.id, name: newName });
+      expect(res.body.updated_at >= tenant.updated_at).toBe(true);
+      expect((await superAdmin.get(`/v1/tenants/${tenant.id}`).expect(200)).body.name).toBe(
+        newName
+      );
+    });
+
+    it("leaves the API keys alone", async () => {
+      const original = await createWithKey();
+
+      await superAdmin.patch(`/v1/tenants/${original.id}`).send({ name: name() }).expect(200);
+
+      const row = await db.kysely
+        .selectFrom("tenant")
+        .select(["api_key_hash", "sandbox_api_key_hash"])
+        .where("id", "=", original.id)
+        .executeTakeFirstOrThrow();
+      expect(row.api_key_hash).toBe(hashApiKey(original.api_key));
+      expect(row.sandbox_api_key_hash).toBe(hashApiKey(original.sandbox_api_key));
+    });
+
+    it("returns 409 for a name another tenant uses, and accepts the tenant's own name", async () => {
+      const taken = await create();
+      const other = await create();
+
+      await superAdmin.patch(`/v1/tenants/${other.id}`).send({ name: taken.name }).expect(409);
+      await superAdmin.patch(`/v1/tenants/${other.id}`).send({ name: other.name }).expect(200);
+    });
+
+    it("returns 404 for an unknown tenant and 400 for a malformed id", async () => {
+      await superAdmin.patch(`/v1/tenants/${randomUUID()}`).send({ name: name() }).expect(404);
+      await superAdmin.patch("/v1/tenants/not-a-uuid").send({ name: name() }).expect(400);
+    });
+
+    it.each([{}, { name: "" }, { name: "x", api_key_hash: "y" }, { api_key: "mine" }])(
+      "returns 400 for %j",
+      async (body) => {
+        const tenant = await create();
+
+        await superAdmin.patch(`/v1/tenants/${tenant.id}`).send(body).expect(400);
+      }
+    );
+
+    it("is open to Admin but not to a Viewer", async () => {
+      const tenant = await create();
+      const admin = (await signInAs(app, "Admin")).agent;
+      const viewer = (await signInAs(app, "Viewer")).agent;
+
+      await viewer.patch(`/v1/tenants/${tenant.id}`).send({ name: name() }).expect(403);
+      await admin.patch(`/v1/tenants/${tenant.id}`).send({ name: name() }).expect(200);
+    });
+  });
+
+  describe("POST /tenants/:id/api-keys/rotate", () => {
+    const hashes = (id: string) =>
+      db.kysely
+        .selectFrom("tenant")
+        .select(["api_key_hash", "sandbox_api_key_hash"])
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+
+    it("replaces the chosen key, returns it once and leaves the other untouched", async () => {
+      const original = await createWithKey();
+
+      const res = await superAdmin
+        .post(`/v1/tenants/${original.id}/api-keys/rotate`)
+        .send({ keys: ["live"] })
+        .expect(200);
+
+      expect(res.body).toEqual({ api_key: expect.stringMatching(/^lb_/) });
+      expect(res.body.api_key).not.toBe(original.api_key);
+      const row = await hashes(original.id);
+      expect(row.api_key_hash).toBe(hashApiKey(res.body.api_key));
+      expect(row.api_key_hash).not.toBe(hashApiKey(original.api_key));
+      expect(row.sandbox_api_key_hash).toBe(hashApiKey(original.sandbox_api_key));
+    });
+
+    it("replaces both keys", async () => {
+      const original = await createWithKey();
+
+      const res = await superAdmin
+        .post(`/v1/tenants/${original.id}/api-keys/rotate`)
+        .send({ keys: ["live", "sandbox"] })
+        .expect(200);
+
+      const row = await hashes(original.id);
+      expect(row.api_key_hash).toBe(hashApiKey(res.body.api_key));
+      expect(row.sandbox_api_key_hash).toBe(hashApiKey(res.body.sandbox_api_key));
+    });
+
+    it("never shows the keys again through GET", async () => {
+      const tenant = await createWithKey();
+      await superAdmin
+        .post(`/v1/tenants/${tenant.id}/api-keys/rotate`)
+        .send({ keys: ["live"] })
+        .expect(200);
+
+      const res = await superAdmin.get(`/v1/tenants/${tenant.id}`).expect(200);
+
+      expect(JSON.stringify(res.body)).not.toMatch(/api_key|lb_/);
+    });
+
+    it("returns 404 for an unknown tenant", async () => {
+      await superAdmin
+        .post(`/v1/tenants/${randomUUID()}/api-keys/rotate`)
+        .send({ keys: ["live"] })
+        .expect(404);
+    });
+
+    it.each([
+      {},
+      { keys: [] },
+      { keys: ["live", "live"] },
+      { keys: ["other"] },
+      { keys: ["live"], x: 1 },
+    ])("returns 400 for %j", async (body) => {
+      const tenant = await create();
+
+      await superAdmin.post(`/v1/tenants/${tenant.id}/api-keys/rotate`).send(body).expect(400);
+    });
+
+    it("is open to Admin but not to a Viewer", async () => {
+      const tenant = await create();
+      const admin = (await signInAs(app, "Admin")).agent;
+      const viewer = (await signInAs(app, "Viewer")).agent;
+
+      await viewer
+        .post(`/v1/tenants/${tenant.id}/api-keys/rotate`)
+        .send({ keys: ["live"] })
+        .expect(403);
+      await admin
+        .post(`/v1/tenants/${tenant.id}/api-keys/rotate`)
+        .send({ keys: ["live"] })
+        .expect(200);
+    });
+  });
 });

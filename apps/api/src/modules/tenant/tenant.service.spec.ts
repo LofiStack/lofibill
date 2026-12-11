@@ -29,6 +29,8 @@ describe("TenantService", () => {
     insert: vi.fn(),
     findById: vi.fn(),
     list: vi.fn(),
+    update: vi.fn(),
+    updateApiKeyHashes: vi.fn(),
   };
   const service = new TenantService(tenantRepository as unknown as TenantRepository);
 
@@ -86,6 +88,79 @@ describe("TenantService", () => {
       tenantRepository.insert.mockRejectedValue(boom);
 
       await expect(service.create({ name: "Acme Inc." })).rejects.toBe(boom);
+    });
+  });
+
+  describe("update", () => {
+    it("returns the renamed tenant", async () => {
+      tenantRepository.update.mockResolvedValue(row({ name: "New name" }));
+
+      await expect(service.update(ID, { name: "New name" })).resolves.toMatchObject({
+        id: ID,
+        name: "New name",
+      });
+      expect(tenantRepository.update).toHaveBeenCalledWith(ID, { name: "New name" });
+    });
+
+    it("throws 404 for an unknown tenant", async () => {
+      tenantRepository.update.mockResolvedValue(undefined);
+
+      await expect(service.update(ID, { name: "x" })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("turns a duplicate name into a 409", async () => {
+      tenantRepository.update.mockRejectedValue(duplicateName());
+
+      await expect(service.update(ID, { name: "x" })).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it("lets an unexpected error through unchanged", async () => {
+      const boom = new Error("boom");
+      tenantRepository.update.mockRejectedValue(boom);
+
+      await expect(service.update(ID, { name: "x" })).rejects.toBe(boom);
+    });
+  });
+
+  describe("rotateApiKeys", () => {
+    beforeEach(() => tenantRepository.updateApiKeyHashes.mockResolvedValue(row()));
+
+    it("replaces only the live key and stores only its hash", async () => {
+      const result = await service.rotateApiKeys(ID, { keys: ["live"] });
+
+      expect(Object.keys(result)).toEqual(["api_key"]);
+      expect(result.api_key).toMatch(/^lb_[A-Za-z0-9_-]{43}$/);
+      expect(tenantRepository.updateApiKeyHashes).toHaveBeenCalledWith(ID, {
+        api_key_hash: hashApiKey(result.api_key ?? ""),
+      });
+    });
+
+    it("replaces only the sandbox key", async () => {
+      const result = await service.rotateApiKeys(ID, { keys: ["sandbox"] });
+
+      expect(Object.keys(result)).toEqual(["sandbox_api_key"]);
+      expect(result.sandbox_api_key).toMatch(/^lb_test_/);
+      expect(tenantRepository.updateApiKeyHashes).toHaveBeenCalledWith(ID, {
+        sandbox_api_key_hash: hashApiKey(result.sandbox_api_key ?? ""),
+      });
+    });
+
+    it("replaces both in one update", async () => {
+      const result = await service.rotateApiKeys(ID, { keys: ["live", "sandbox"] });
+
+      expect(tenantRepository.updateApiKeyHashes).toHaveBeenCalledTimes(1);
+      expect(tenantRepository.updateApiKeyHashes).toHaveBeenCalledWith(ID, {
+        api_key_hash: hashApiKey(result.api_key ?? ""),
+        sandbox_api_key_hash: hashApiKey(result.sandbox_api_key ?? ""),
+      });
+    });
+
+    it("throws 404 for an unknown tenant", async () => {
+      tenantRepository.updateApiKeyHashes.mockResolvedValue(undefined);
+
+      await expect(service.rotateApiKeys(ID, { keys: ["live"] })).rejects.toBeInstanceOf(
+        NotFoundException
+      );
     });
   });
 

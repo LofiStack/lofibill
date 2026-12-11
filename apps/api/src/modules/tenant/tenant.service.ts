@@ -6,10 +6,13 @@ import { generateApiKey, hashApiKey } from "./api-key.js";
 import {
   type CreateTenant,
   type ListTenantsQuery,
+  type RotateApiKeys,
+  type TenantApiKeysResponse,
   type TenantCreatedResponse,
   type TenantListResponse,
   type TenantResponse,
   toTenantResponse,
+  type UpdateTenant,
 } from "./tenant.dto.js";
 import { TenantRepository } from "./tenant.repository.js";
 
@@ -36,6 +39,37 @@ export class TenantService {
       }
       throw error;
     }
+  }
+
+  async update(id: string, changes: UpdateTenant): Promise<TenantResponse> {
+    try {
+      const tenant = await this.tenantRepository.update(id, changes);
+      if (!tenant) throw new NotFoundException("Tenant not found");
+      return toTenantResponse(tenant);
+    } catch (error) {
+      if (isUniqueViolation(error, NAME_CONSTRAINT)) {
+        throw new ConflictException("A tenant with this name already exists");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Replaces the requested keys and returns the new plain ones, once. The old hashes are
+   * overwritten in the same statement, so a replaced key stops working immediately.
+   */
+  async rotateApiKeys(id: string, { keys }: RotateApiKeys): Promise<TenantApiKeysResponse> {
+    const apiKey = keys.includes("live") ? generateApiKey("live") : undefined;
+    const sandboxApiKey = keys.includes("sandbox") ? generateApiKey("sandbox") : undefined;
+    const tenant = await this.tenantRepository.updateApiKeyHashes(id, {
+      ...(apiKey && { api_key_hash: hashApiKey(apiKey) }),
+      ...(sandboxApiKey && { sandbox_api_key_hash: hashApiKey(sandboxApiKey) }),
+    });
+    if (!tenant) throw new NotFoundException("Tenant not found");
+    return {
+      ...(apiKey && { api_key: apiKey }),
+      ...(sandboxApiKey && { sandbox_api_key: sandboxApiKey }),
+    };
   }
 
   async findOne(id: string): Promise<TenantResponse> {

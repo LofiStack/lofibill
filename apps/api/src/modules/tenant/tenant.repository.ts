@@ -4,7 +4,7 @@ import { Injectable } from "@nestjs/common";
 
 import { DatabaseService } from "@/database/database.service.js";
 import type { Database } from "@/database/database.types.js";
-import type { TenantInsert, TenantPublic } from "@/database/types/tenant.table.js";
+import type { TenantInsert, TenantPublic, TenantUpdate } from "@/database/types/tenant.table.js";
 
 // Every query selects these columns explicitly, never `selectAll`, so a tenant's
 // credentials can't reach a response or a log by accident.
@@ -28,6 +28,32 @@ export class TenantRepository {
       .values(tenant)
       .returning(PUBLIC_COLUMNS)
       .executeTakeFirstOrThrow();
+  }
+
+  /** Undefined when there is no such tenant. */
+  update(id: string, changes: Pick<TenantUpdate, "name">): Promise<TenantPublic | undefined> {
+    return this.databaseService.kysely
+      .updateTable("tenant")
+      .set(changes)
+      .where("id", "=", id)
+      .returning(PUBLIC_COLUMNS)
+      .executeTakeFirst();
+  }
+
+  /**
+   * Replaces the given key hashes in one statement, so a rotation either swaps all of them or none.
+   * Undefined when there is no such tenant.
+   */
+  updateApiKeyHashes(
+    id: string,
+    hashes: Pick<TenantUpdate, "api_key_hash" | "sandbox_api_key_hash">
+  ): Promise<TenantPublic | undefined> {
+    return this.databaseService.kysely
+      .updateTable("tenant")
+      .set(hashes)
+      .where("id", "=", id)
+      .returning(PUBLIC_COLUMNS)
+      .executeTakeFirst();
   }
 
   findById(id: string): Promise<TenantPublic | undefined> {

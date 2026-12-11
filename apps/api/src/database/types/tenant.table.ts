@@ -1,4 +1,4 @@
-import type { Generated, GeneratedAlways, Insertable, Selectable } from "kysely";
+import type { Generated, GeneratedAlways, Insertable, Selectable, Updateable } from "kysely";
 
 /**
  * Describes the `tenant` table to Kysely. Use `Tenant`, `TenantPublic` and `TenantInsert` below,
@@ -25,3 +25,4 @@ export type Tenant = Selectable<TenantTable>;
 /** A tenant without its key hashes: the only shape that may leave the repository by default. */
 export type TenantPublic = Omit<Tenant, "api_key_hash" | "sandbox_api_key_hash">;
 export type TenantInsert = Insertable<TenantTable>;
+export type TenantUpdate = Updateable<TenantTable>;

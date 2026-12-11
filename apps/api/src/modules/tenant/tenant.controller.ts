@@ -1,7 +1,7 @@
 import type { Response } from "express";
 
 import { Can } from "@nestjs/authorization";
-import { Body, Controller, Get, Param, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -22,13 +22,19 @@ import {
   createTenantSchema,
   type ListTenantsQuery,
   listTenantsQuerySchema,
+  type RotateApiKeys,
+  rotateApiKeysSchema,
+  type TenantApiKeysResponse,
   type TenantCreatedResponse,
   type TenantListResponse,
   type TenantResponse,
+  tenantApiKeysResponseSchema,
   tenantCreatedResponseSchema,
   tenantIdSchema,
   tenantListResponseSchema,
   tenantResponseSchema,
+  type UpdateTenant,
+  updateTenantSchema,
 } from "./tenant.dto.js";
 import { TenantService } from "./tenant.service.js";
 
@@ -78,5 +84,40 @@ export class TenantController {
   @ApiNotFoundResponse({ description: "No such tenant" })
   findOne(@Param("id", { schema: tenantIdSchema }) id: string): Promise<TenantResponse> {
     return this.tenantService.findOne(id);
+  }
+
+  @Patch(":id")
+  @Can(BillingPolicy, "write")
+  @ApiOperation({
+    summary: "Update a tenant",
+    description: "Only the name can change. The API keys are replaced with `api-keys/rotate`.",
+  })
+  @ApiOkResponse({ standardSchema: tenantResponseSchema })
+  @ApiBadRequestResponse({ description: "Invalid id or body" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  @ApiConflictResponse({ description: "The name is already used by another tenant" })
+  update(
+    @Param("id", { schema: tenantIdSchema }) id: string,
+    @Body({ schema: updateTenantSchema }) body: UpdateTenant
+  ): Promise<TenantResponse> {
+    return this.tenantService.update(id, body);
+  }
+
+  @Post(":id/api-keys/rotate")
+  @Can(BillingPolicy, "write")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Replace a tenant's API keys",
+    description:
+      "Generates new live and/or sandbox keys and returns them once, in this response. The replaced keys stop working immediately. Use it when a key is lost or leaked.",
+  })
+  @ApiOkResponse({ standardSchema: tenantApiKeysResponseSchema })
+  @ApiBadRequestResponse({ description: "Invalid id or body" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  rotateApiKeys(
+    @Param("id", { schema: tenantIdSchema }) id: string,
+    @Body({ schema: rotateApiKeysSchema }) body: RotateApiKeys
+  ): Promise<TenantApiKeysResponse> {
+    return this.tenantService.rotateApiKeys(id, body);
   }
 }
