@@ -57,6 +57,6 @@ export async function signInAs(
     .executeTakeFirstOrThrow();
   created.push(user.id);
   const agent = request.agent(app.getHttpServer());
-  await agent.post("/auth/sign-in").send({ email, password: STAFF_PASSWORD }).expect(200);
+  await agent.post("/v1/auth/sign-in").send({ email, password: STAFF_PASSWORD }).expect(200);
   return { agent, id: user.id, email };
 }

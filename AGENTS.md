@@ -63,6 +63,7 @@ A tenant has a live API key (`lb_...`) and a sandbox one (`lb_test_...`), each 2
 
 ## API specifics
 
+- Routes are URI-versioned in `configureApp`: every controller is `/v1/...` by default (`defaultVersion: "1"`), and a breaking change goes in as `@Version("2")` next to the old route. Opt out with `VERSION_NEUTRAL` (only the root sample does). Unversioned paths like `/auth/me` answer 404, and `Location` headers carry the `/v1` prefix. Swagger (`/docs`) is not versioned.
 - `src/main.ts` installs a global `StandardSchemaValidationPipe` and calls `setupSwagger` from `src/swagger.ts`. Swagger UI is at `/docs`, the JSON at `/docs-json`.
 - Validate input with Zod via `@Body({ schema })`, `@Query({ schema })` and `@Param(name, { schema })`. `@nestjs/swagger` converts Zod 4 schemas on its own (no `zod-openapi` needed).
 - A Zod schema only appears under "Schemas" in Swagger if it has `.meta({ id: "Name" })`; otherwise it is inlined. Document responses with `@ApiOkResponse({ standardSchema })`, which also produces `$ref`s.

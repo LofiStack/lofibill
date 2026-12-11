@@ -23,7 +23,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
   const cleanUp = () =>
     db.kysely.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
   const createWithKey = async (tenantName = name()) =>
-    (await superAdmin.post("/tenants").send({ name: tenantName }).expect(201)).body;
+    (await superAdmin.post("/v1/tenants").send({ name: tenantName }).expect(201)).body;
   /** The tenant as GET returns it: without the one-time key. */
   const create = async (tenantName = name()) => {
     const {
@@ -60,7 +60,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
       const tenantName = name();
 
       const res = await superAdmin
-        .post("/tenants")
+        .post("/v1/tenants")
         .send({ name: `  ${tenantName} ` })
         .expect(201);
 
@@ -72,7 +72,7 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
         api_key: expect.stringMatching(/^lb_/),
         sandbox_api_key: expect.stringMatching(/^lb_test_/),
       });
-      expect(res.headers.location).toBe(`/tenants/${res.body.id}`);
+      expect(res.headers.location).toBe(`/v1/tenants/${res.body.id}`);
     });
 
     it("stores only the hashes of the keys, so the database never holds the plain values", async () => {
@@ -92,13 +92,13 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
       const tenantName = name();
       await create(tenantName);
 
-      await superAdmin.post("/tenants").send({ name: tenantName }).expect(409);
+      await superAdmin.post("/v1/tenants").send({ name: tenantName }).expect(409);
     });
 
     it.each([{}, { name: "" }, { name: "x", api_key: "mine" }])(
       "returns 400 for %j",
       async (body) => {
-        await superAdmin.post("/tenants").send(body).expect(400);
+        await superAdmin.post("/v1/tenants").send(body).expect(400);
       }
     );
   });
@@ -107,14 +107,14 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("returns the tenant", async () => {
       const tenant = await create();
 
-      const res = await superAdmin.get(`/tenants/${tenant.id}`).expect(200);
+      const res = await superAdmin.get(`/v1/tenants/${tenant.id}`).expect(200);
 
       expect(res.body).toEqual(tenant);
     });
 
     it("returns 404 for an unknown id and 400 for a malformed one", async () => {
-      await superAdmin.get(`/tenants/${randomUUID()}`).expect(404);
-      await superAdmin.get("/tenants/not-a-uuid").expect(400);
+      await superAdmin.get(`/v1/tenants/${randomUUID()}`).expect(404);
+      await superAdmin.get("/v1/tenants/not-a-uuid").expect(400);
     });
   });
 
@@ -122,27 +122,27 @@ describe("tenants (e2e, needs `pnpm api docker:up` and a migrated database)", ()
     it("pages through tenants oldest first with a cursor", async () => {
       const created = [await create(), await create(), await create()];
 
-      const first = await superAdmin.get("/tenants?limit=100").expect(200);
+      const first = await superAdmin.get("/v1/tenants?limit=100").expect(200);
       const ids: string[] = first.body.data.map((tenant: { id: string }) => tenant.id);
       // Ours are in creation order among whatever else is in the table.
       expect(ids.filter((id) => created.some((tenant) => tenant.id === id))).toEqual(
         created.map((tenant) => tenant.id)
       );
 
-      const page = await superAdmin.get(`/tenants?limit=1&cursor=${created[0].id}`).expect(200);
+      const page = await superAdmin.get(`/v1/tenants?limit=1&cursor=${created[0].id}`).expect(200);
       expect(page.body.data).toHaveLength(1);
       expect(page.body.data[0].id > created[0].id).toBe(true);
       expect(page.body.next_cursor).toBe(page.body.data[0].id);
     });
 
     it("returns 400 for an invalid limit", async () => {
-      await superAdmin.get("/tenants?limit=0").expect(400);
+      await superAdmin.get("/v1/tenants?limit=0").expect(400);
     });
 
     it("never includes credentials", async () => {
       await create();
 
-      const res = await superAdmin.get("/tenants?limit=100").expect(200);
+      const res = await superAdmin.get("/v1/tenants?limit=100").expect(200);
 
       expect(JSON.stringify(res.body)).not.toMatch(/api_key|lb_/);
     });

@@ -81,7 +81,7 @@ export class PlanController {
     @Res({ passthrough: true }) res: Response
   ): Promise<PlanDetailResponse> {
     const plan = await this.planService.create(tenantId, body);
-    res.setHeader("Location", `/tenants/${tenantId}/plans/${plan.id}`);
+    res.setHeader("Location", `/v1/tenants/${tenantId}/plans/${plan.id}`);
     return plan;
   }
 

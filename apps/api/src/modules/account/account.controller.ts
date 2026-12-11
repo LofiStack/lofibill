@@ -70,7 +70,7 @@ export class AccountController {
     @Res({ passthrough: true }) res: Response
   ): Promise<AccountResponse> {
     const account = await this.accountService.create(tenantId, body);
-    res.setHeader("Location", `/tenants/${tenantId}/accounts/${account.id}`);
+    res.setHeader("Location", `/v1/tenants/${tenantId}/accounts/${account.id}`);
     return account;
   }
 

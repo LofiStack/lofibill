@@ -55,7 +55,7 @@ export class TenantController {
     @Res({ passthrough: true }) res: Response
   ): Promise<TenantCreatedResponse> {
     const tenant = await this.tenantService.create(body);
-    res.setHeader("Location", `/tenants/${tenant.id}`);
+    res.setHeader("Location", `/v1/tenants/${tenant.id}`);
     return tenant;
   }
 

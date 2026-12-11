@@ -30,7 +30,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
   const cleanUp = () =>
     db.kysely.deleteFrom("user").where("email", "like", `%@${DOMAIN}`).execute();
   const create = async (overrides: Record<string, unknown> = {}) =>
-    (await superAdmin.post("/users").send(body(overrides)).expect(201)).body;
+    (await superAdmin.post("/v1/users").send(body(overrides)).expect(201)).body;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -55,7 +55,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
   describe("POST /users", () => {
     it("creates a user: 201, Location header, defaults, no password in the body", async () => {
       const res = await superAdmin
-        .post("/users")
+        .post("/v1/users")
         .send(body({ email: `  Ada@${DOMAIN.toUpperCase()} ` }))
         .expect(201);
 
@@ -69,7 +69,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       expect(res.body.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(res.body.created_at).toMatch(/Z$/);
       expect(res.body).not.toHaveProperty("password");
-      expect(res.headers.location).toBe(`/users/${res.body.id}`);
+      expect(res.headers.location).toBe(`/v1/users/${res.body.id}`);
     });
 
     it("stores a scrypt hash, not the password", async () => {
@@ -94,11 +94,11 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       const taken = email();
       await create({ email: taken });
       await superAdmin
-        .post("/users")
+        .post("/v1/users")
         .send(body({ email: taken }))
         .expect(409);
       await superAdmin
-        .post("/users")
+        .post("/v1/users")
         .send(body({ email: taken.toUpperCase() }))
         .expect(409);
     });
@@ -111,20 +111,20 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       ["an unknown role", { role: "Owner" }],
       ["a client-chosen id", { id: randomUUID() }],
     ])("answers 400 for %s", async (_label, override) => {
-      await superAdmin.post("/users").send(body(override)).expect(400);
+      await superAdmin.post("/v1/users").send(body(override)).expect(400);
     });
   });
 
   describe("GET /users/:id", () => {
     it("returns the user", async () => {
       const created = await create();
-      const res = await superAdmin.get(`/users/${created.id}`).expect(200);
+      const res = await superAdmin.get(`/v1/users/${created.id}`).expect(200);
       expect(res.body).toEqual(created);
     });
 
     it("answers 404 for an unknown id and 400 for a malformed one", async () => {
-      await superAdmin.get(`/users/${randomUUID()}`).expect(404);
-      await superAdmin.get("/users/not-a-uuid").expect(400);
+      await superAdmin.get(`/v1/users/${randomUUID()}`).expect(404);
+      await superAdmin.get("/v1/users/not-a-uuid").expect(400);
     });
   });
 
@@ -145,7 +145,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       let cursor: string | null = null;
       do {
         const res: request.Response = await superAdmin
-          .get(`/users?status=Suspended&limit=2${cursor ? `&cursor=${cursor}` : ""}`)
+          .get(`/v1/users?status=Suspended&limit=2${cursor ? `&cursor=${cursor}` : ""}`)
           .expect(200);
         expect(res.body.data.length).toBeLessThanOrEqual(2);
         seen.push(...res.body.data.map((u: { id: string }) => u.id));
@@ -158,17 +158,17 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
 
     it("filters by role", async () => {
       const admin = await create({ role: "Admin", status: "Suspended" });
-      const res = await superAdmin.get("/users?role=Admin&status=Suspended").expect(200);
+      const res = await superAdmin.get("/v1/users?role=Admin&status=Suspended").expect(200);
       expect(res.body.data.map((u: { id: string }) => u.id)).toContain(admin.id);
       expect(res.body.data.every((u: { role: string }) => u.role === "Admin")).toBe(true);
     });
 
     it("never returns a password and enforces the page size limit", async () => {
-      const res = await superAdmin.get("/users?limit=100").expect(200);
+      const res = await superAdmin.get("/v1/users?limit=100").expect(200);
       expect(JSON.stringify(res.body)).not.toContain("password");
-      await superAdmin.get("/users?limit=101").expect(400);
-      await superAdmin.get("/users?cursor=abc").expect(400);
-      await superAdmin.get("/users?sort=name").expect(400);
+      await superAdmin.get("/v1/users?limit=101").expect(400);
+      await superAdmin.get("/v1/users?cursor=abc").expect(400);
+      await superAdmin.get("/v1/users?sort=name").expect(400);
     });
   });
 
@@ -178,7 +178,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       const res = await superAdmin
-        .patch(`/users/${created.id}`)
+        .patch(`/v1/users/${created.id}`)
         .send({ name: "Renamed", role: "Admin" })
         .expect(200);
 
@@ -190,7 +190,7 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
     it("rehashes a new password", async () => {
       const created = await create();
       await superAdmin
-        .patch(`/users/${created.id}`)
+        .patch(`/v1/users/${created.id}`)
         .send({ password: "Brand-New-Pass9#" })
         .expect(200);
 
@@ -207,36 +207,36 @@ describe("users (e2e, needs `pnpm api docker:up`)", () => {
       const created = await create();
 
       const ok = await superAdmin
-        .patch(`/users/${created.id}`)
+        .patch(`/v1/users/${created.id}`)
         .send({ email: `NEW-${randomUUID()}@${DOMAIN}` })
         .expect(200);
       expect(ok.body.email).toBe(ok.body.email.toLowerCase());
 
-      await superAdmin.patch(`/users/${created.id}`).send({ email: other.email }).expect(409);
+      await superAdmin.patch(`/v1/users/${created.id}`).send({ email: other.email }).expect(409);
     });
 
     it("answers 400 for an empty body or unknown field, and 404 for an unknown id", async () => {
       const created = await create();
-      await superAdmin.patch(`/users/${created.id}`).send({}).expect(400);
+      await superAdmin.patch(`/v1/users/${created.id}`).send({}).expect(400);
       await superAdmin
-        .patch(`/users/${created.id}`)
+        .patch(`/v1/users/${created.id}`)
         .send({ updated_at: "2026-01-01T00:00:00Z" })
         .expect(400);
-      await superAdmin.patch(`/users/${randomUUID()}`).send({ name: "x" }).expect(404);
+      await superAdmin.patch(`/v1/users/${randomUUID()}`).send({ name: "x" }).expect(404);
     });
   });
 
   describe("DELETE /users/:id", () => {
     it("deletes the user: 204, then 404", async () => {
       const created = await create();
-      const res = await superAdmin.delete(`/users/${created.id}`).expect(204);
+      const res = await superAdmin.delete(`/v1/users/${created.id}`).expect(204);
       expect(res.body).toEqual({});
-      await superAdmin.get(`/users/${created.id}`).expect(404);
-      await superAdmin.delete(`/users/${created.id}`).expect(404);
+      await superAdmin.get(`/v1/users/${created.id}`).expect(404);
+      await superAdmin.delete(`/v1/users/${created.id}`).expect(404);
     });
 
     it("answers 400 for a malformed id", async () => {
-      await superAdmin.delete("/users/not-a-uuid").expect(400);
+      await superAdmin.delete("/v1/users/not-a-uuid").expect(400);
     });
   });
 });

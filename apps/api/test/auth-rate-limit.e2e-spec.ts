@@ -33,7 +33,7 @@ describe("sign-in rate limit (e2e, needs `pnpm api docker:up`)", () => {
   it("answers 429 with Retry-After after five attempts from one IP", async () => {
     const attempt = () =>
       request(app.getHttpServer())
-        .post("/auth/sign-in")
+        .post("/v1/auth/sign-in")
         .send({ email: "nobody@example.com", password: "Whatever-1!" });
     for (let i = 0; i < 5; i++) await attempt().expect(401);
     const blocked = await attempt().expect(429);

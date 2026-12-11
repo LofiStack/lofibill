@@ -57,7 +57,7 @@ export class FeatureController {
     @Res({ passthrough: true }) res: Response
   ): Promise<FeatureResponse> {
     const feature = await this.featureService.create(tenantId, body);
-    res.setHeader("Location", `/tenants/${tenantId}/features/${feature.id}`);
+    res.setHeader("Location", `/v1/tenants/${tenantId}/features/${feature.id}`);
     return feature;
   }
 
