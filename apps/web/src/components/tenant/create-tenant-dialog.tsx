@@ -61,7 +61,7 @@ export function CreateTenantDialog() {
       </DialogTrigger>
       <DialogPopup showCloseButton={!created}>
         {created ? (
-          <TenantKeysPanel onDone={close} tenant={created} />
+          <TenantKeysPanel keys={created} onDone={close} title={`${created.name} created`} />
         ) : (
           // Mounted only while open, so the form and its errors reset each time.
           <CreateTenantForm onCreated={setCreated} />

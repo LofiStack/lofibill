@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useTenants } from "@/hooks/use-tenants";
 
 import { CreateTenantDialog } from "@/components/tenant/create-tenant-dialog";
+import { TenantRowActions } from "@/components/tenant/tenant-row-actions";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -29,7 +30,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 export function TenantList() {
   const user = useAuth();
   // Mirrors the API's BillingPolicy: Viewers can look but not create.
-  const canCreate = user.role !== "Viewer";
+  const canWrite = user.role !== "Viewer";
   const {
     data,
     isPending,
@@ -46,7 +47,7 @@ export function TenantList() {
     <>
       <div className="flex items-center justify-between gap-2">
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Tenants</h1>
-        {canCreate && <CreateTenantDialog />}
+        {canWrite && <CreateTenantDialog />}
       </div>
 
       {isPending ? (
@@ -73,7 +74,7 @@ export function TenantList() {
             </EmptyMedia>
             <EmptyTitle>No tenants yet</EmptyTitle>
             <EmptyDescription>
-              {canCreate
+              {canWrite
                 ? "Create the first tenant to get API keys for it."
                 : "Tenants will show up here once an admin creates them."}
             </EmptyDescription>
@@ -86,6 +87,11 @@ export function TenantList() {
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Created</TableHead>
+                {canWrite && (
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -95,6 +101,11 @@ export function TenantList() {
                   <TableCell className="text-muted-foreground">
                     {dateFormat.format(new Date(tenant.created_at))}
                   </TableCell>
+                  {canWrite && (
+                    <TableCell className="text-end">
+                      <TenantRowActions tenant={tenant} />
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

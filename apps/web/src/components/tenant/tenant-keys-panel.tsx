@@ -3,7 +3,7 @@
 import { CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { TenantCreatedResponse } from "@lofibill/contract/staff";
+import type { TenantApiKeysResponse } from "@lofibill/contract/staff";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -53,19 +53,23 @@ function KeyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Shown once after a tenant is created: the API keys can't be read again, only reissued. */
+/** Shown once, right after keys are created or replaced: they can't be read again. */
 export function TenantKeysPanel({
-  tenant,
+  title,
+  description = "Copy the API keys for this tenant now.",
+  keys,
   onDone,
 }: {
-  tenant: TenantCreatedResponse;
+  title: string;
+  description?: string;
+  keys: TenantApiKeysResponse;
   onDone: () => void;
 }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{tenant.name} created</DialogTitle>
-        <DialogDescription>Copy the API keys for this tenant now.</DialogDescription>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-4">
         <Alert variant="warning">
@@ -75,8 +79,8 @@ export function TenantKeysPanel({
             recovered, only replaced.
           </AlertDescription>
         </Alert>
-        <KeyRow label="API key" value={tenant.api_key} />
-        <KeyRow label="Sandbox API key" value={tenant.sandbox_api_key} />
+        {keys.api_key && <KeyRow label="API key" value={keys.api_key} />}
+        {keys.sandbox_api_key && <KeyRow label="Sandbox API key" value={keys.sandbox_api_key} />}
       </DialogPanel>
       <DialogFooter>
         <Button onClick={onDone} type="button">
