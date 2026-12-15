@@ -1,43 +1,42 @@
+import { type Action, can, PERMISSIONS, type Resource } from "@lofibill/contract/staff";
+
 import type { UserPublic, UserRole } from "@/database/types/user.table.js";
 
-import { BillingPolicy } from "./billing.policy.js";
-import { UserPolicy } from "./user.policy.js";
+import { AccountPolicy, FeaturePolicy, PlanPolicy, TenantPolicy, UserPolicy } from "./policies.js";
 
 const as = (role: UserRole, status: UserPublic["status"] = "Active") =>
   ({ id: "u1", role, status }) as UserPublic;
 
-describe("UserPolicy", () => {
-  const policy = new UserPolicy();
+type Ability = (user: UserPublic | null) => boolean;
 
-  it.each([
-    ["SuperAdmin", true, true],
-    ["Admin", true, false],
-    ["Viewer", true, false],
-  ] as const)("%s: read=%s manage=%s", (role, read, manage) => {
-    expect(policy.read(as(role))).toBe(read);
-    expect(policy.manage(as(role))).toBe(manage);
+// The rules themselves are tested with the matrix in the contract. This checks that each policy
+// answers what the matrix says and exposes exactly the matrix's actions.
+const policies = {
+  tenant: new TenantPolicy(),
+  account: new AccountPolicy(),
+  feature: new FeaturePolicy(),
+  plan: new PlanPolicy(),
+  user: new UserPolicy(),
+} satisfies Record<Resource, object>;
+
+describe.each(Object.keys(policies) as Resource[])("%s policy", (resource) => {
+  const policy = policies[resource] as unknown as Record<string, Ability>;
+  const actions = Object.keys(PERMISSIONS[resource]) as Action<typeof resource>[];
+
+  it("exposes exactly the actions in the matrix", () => {
+    expect(Object.getOwnPropertyNames(Object.getPrototypeOf(policy)).sort()).toEqual(
+      ["constructor", ...actions].sort()
+    );
   });
 
-  it("denies a guest and a suspended user", () => {
-    expect([policy.read(null), policy.manage(null)]).toEqual([false, false]);
-    expect(policy.read(as("SuperAdmin", "Suspended"))).toBe(false);
-  });
-});
-
-describe("BillingPolicy", () => {
-  const policy = new BillingPolicy();
-
-  it.each([
-    ["SuperAdmin", true, true],
-    ["Admin", true, true],
-    ["Viewer", true, false],
-  ] as const)("%s: read=%s write=%s", (role, read, write) => {
-    expect(policy.read(as(role))).toBe(read);
-    expect(policy.write(as(role))).toBe(write);
-  });
-
-  it("denies a guest and a suspended user", () => {
-    expect([policy.read(null), policy.write(null)]).toEqual([false, false]);
-    expect(policy.write(as("Admin", "Suspended"))).toBe(false);
-  });
+  it.each(actions)(
+    "%s follows the matrix for every role, a guest and a suspended user",
+    (action) => {
+      for (const role of ["SuperAdmin", "Admin", "Viewer"] as const) {
+        expect(policy[action]?.(as(role))).toBe(can(as(role), resource, action));
+      }
+      expect(policy[action]?.(null)).toBe(false);
+      expect(policy[action]?.(as("SuperAdmin", "Suspended"))).toBe(false);
+    }
+  );
 });

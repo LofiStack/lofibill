@@ -3,7 +3,7 @@
 import { Building2Icon } from "lucide-react";
 import Link from "next/link";
 
-import { useAuth } from "@/hooks/use-auth";
+import { useCan } from "@/hooks/use-auth";
 import { useTenants } from "@/hooks/use-tenants";
 
 import { CreateTenantDialog } from "@/components/tenant/create-tenant-dialog";
@@ -29,9 +29,7 @@ import {
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function TenantList() {
-  const user = useAuth();
-  // Mirrors the API's BillingPolicy: Viewers can look but not create.
-  const canWrite = user.role !== "Viewer";
+  const canWrite = useCan("tenant", "write");
   const {
     data,
     isPending,

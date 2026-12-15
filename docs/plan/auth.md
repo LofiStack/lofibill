@@ -38,7 +38,7 @@ Viewer can read everything and write nothing. Roles already exist in `user.role`
 | Users                                         | any staff          | SuperAdmin              | SuperAdmin             |
 | Own profile (`GET /auth/me`, change password) | any signed-in user | any signed-in user      | n/a                    |
 
-Two policies, as providers in their feature modules: `UserPolicy` and `BillingPolicy` (tenants, accounts, later catalog). One shared helper for "role is in this set" avoids repeating the check.
+The table above is code: `PERMISSIONS` in `packages/contract/src/staff/permissions.ts`, with `can(user, resource, action)`. The API has one small policy class per resource (`TenantPolicy`, `AccountPolicy`, `FeaturePolicy`, `PlanPolicy`, `UserPolicy` in `modules/auth/policies/policies.ts`) that calls `can()`, and the web app calls the same function through `useCan(resource, action)`. Change a rule in the matrix only; both sides follow.
 
 ## Progress
 

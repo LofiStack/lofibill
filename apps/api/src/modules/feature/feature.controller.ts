@@ -15,7 +15,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 
-import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
+import { FeaturePolicy } from "@/modules/auth/policies/policies.js";
 
 import {
   type CreateFeature,
@@ -42,7 +42,7 @@ export class FeatureController {
   constructor(private readonly featureService: FeatureService) {}
 
   @Post()
-  @Can(BillingPolicy, "write")
+  @Can(FeaturePolicy, "write")
   @ApiOperation({
     summary: "Create a feature",
     description: "Adds something plans can grant to the tenant's catalog.",
@@ -62,7 +62,7 @@ export class FeatureController {
   }
 
   @Get()
-  @Can(BillingPolicy, "read")
+  @Can(FeaturePolicy, "read")
   @ApiOperation({
     summary: "List a tenant's features, oldest first, one page at a time",
     description: "Only active features unless `status=Archived`.",
@@ -78,7 +78,7 @@ export class FeatureController {
   }
 
   @Get(":id")
-  @Can(BillingPolicy, "read")
+  @Can(FeaturePolicy, "read")
   @ApiOperation({ summary: "Get a feature" })
   @ApiOkResponse({ standardSchema: featureResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -91,7 +91,7 @@ export class FeatureController {
   }
 
   @Patch(":id")
-  @Can(BillingPolicy, "write")
+  @Can(FeaturePolicy, "write")
   @ApiOperation({
     summary: "Update a feature",
     description: "Only `name`, `description` and `unit`: the key and type can't be changed.",
@@ -108,7 +108,7 @@ export class FeatureController {
   }
 
   @Post(":id/archive")
-  @Can(BillingPolicy, "write")
+  @Can(FeaturePolicy, "write")
   @HttpCode(200)
   @ApiOperation({
     summary: "Archive a feature",
@@ -126,7 +126,7 @@ export class FeatureController {
   }
 
   @Post(":id/unarchive")
-  @Can(BillingPolicy, "write")
+  @Can(FeaturePolicy, "write")
   @HttpCode(200)
   @ApiOperation({ summary: "Unarchive a feature", description: "Idempotent." })
   @ApiOkResponse({ standardSchema: featureResponseSchema })

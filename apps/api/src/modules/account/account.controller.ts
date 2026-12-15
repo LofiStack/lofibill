@@ -11,7 +11,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 
-import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
+import { AccountPolicy } from "@/modules/auth/policies/policies.js";
 
 import {
   type AccountListResponse,
@@ -35,7 +35,7 @@ export class AccountController {
   constructor(private readonly accountService: AccountService) {}
 
   @Get()
-  @Can(BillingPolicy, "read")
+  @Can(AccountPolicy, "read")
   @ApiOperation({ summary: "List a tenant's accounts, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: accountListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query or id" })
@@ -47,7 +47,7 @@ export class AccountController {
   }
 
   @Get(":id")
-  @Can(BillingPolicy, "read")
+  @Can(AccountPolicy, "read")
   @ApiOperation({ summary: "Get an account" })
   @ApiOkResponse({ standardSchema: accountResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })

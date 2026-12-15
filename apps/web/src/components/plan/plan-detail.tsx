@@ -11,7 +11,7 @@ import { useState } from "react";
 
 import type { PlanEntitlementResponse } from "@lofibill/contract/staff";
 
-import { useAuth } from "@/hooks/use-auth";
+import { useCan } from "@/hooks/use-auth";
 import { usePlan, useRemoveEntitlement, useSetPlanArchived } from "@/hooks/use-plans";
 import { isApiError } from "@/lib/api";
 import { formatInterval, formatMoney } from "@/lib/money";
@@ -39,8 +39,7 @@ function limitLabel(entitlement: PlanEntitlementResponse): string {
 }
 
 export function PlanDetail({ tenantId, planId }: { tenantId: string; planId: string }) {
-  const user = useAuth();
-  const canWrite = user.role !== "Viewer";
+  const canWrite = useCan("plan", "write");
   const { data: plan, isPending, isError, error, refetch, isFetching } = usePlan(tenantId, planId);
   const setArchived = useSetPlanArchived(tenantId, planId);
   const [editing, setEditing] = useState(false);

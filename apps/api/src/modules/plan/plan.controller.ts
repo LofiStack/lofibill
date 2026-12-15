@@ -28,7 +28,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 
-import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
+import { PlanPolicy } from "@/modules/auth/policies/policies.js";
 
 import {
   type CreatePlan,
@@ -60,7 +60,7 @@ export class PlanController {
   constructor(private readonly planService: PlanService) {}
 
   @Post()
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @ApiOperation({
     summary: "Create a plan",
     description:
@@ -86,7 +86,7 @@ export class PlanController {
   }
 
   @Get()
-  @Can(BillingPolicy, "read")
+  @Can(PlanPolicy, "read")
   @ApiOperation({
     summary: "List a tenant's plans, oldest first, one page at a time",
     description: "Only active plans unless `status=Archived`. Entitlements are not included.",
@@ -102,7 +102,7 @@ export class PlanController {
   }
 
   @Get(":id")
-  @Can(BillingPolicy, "read")
+  @Can(PlanPolicy, "read")
   @ApiOperation({ summary: "Get a plan with its entitlements" })
   @ApiOkResponse({ standardSchema: planDetailResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -115,7 +115,7 @@ export class PlanController {
   }
 
   @Patch(":id")
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @ApiOperation({
     summary: "Update a plan",
     description: "The code and currency can't be changed. An archived plan can't be updated.",
@@ -133,7 +133,7 @@ export class PlanController {
   }
 
   @Post(":id/archive")
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @HttpCode(200)
   @ApiOperation({
     summary: "Archive a plan",
@@ -151,7 +151,7 @@ export class PlanController {
   }
 
   @Post(":id/unarchive")
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @HttpCode(200)
   @ApiOperation({ summary: "Unarchive a plan", description: "Idempotent." })
   @ApiOkResponse({ standardSchema: planDetailResponseSchema })
@@ -165,7 +165,7 @@ export class PlanController {
   }
 
   @Put(":id/features/:featureId")
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @ApiOperation({
     summary: "Grant a feature to a plan, or replace its terms",
     description:
@@ -187,7 +187,7 @@ export class PlanController {
   }
 
   @Delete(":id/features/:featureId")
-  @Can(BillingPolicy, "write")
+  @Can(PlanPolicy, "write")
   @HttpCode(204)
   @ApiOperation({
     summary: "Remove a feature from a plan",
