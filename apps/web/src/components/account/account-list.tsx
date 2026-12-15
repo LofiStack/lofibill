@@ -1,24 +1,10 @@
 "use client";
 
-import { LockIcon, MoreHorizontalIcon, PencilIcon, UserRoundIcon } from "lucide-react";
-import { useState } from "react";
+import { UserRoundIcon } from "lucide-react";
 
-import type { AccountResponse } from "@lofibill/contract/staff";
-
-import { useAccounts, useCloseAccount } from "@/hooks/use-accounts";
-import { useAuth } from "@/hooks/use-auth";
+import { useAccounts } from "@/hooks/use-accounts";
 import { isApiError } from "@/lib/api";
 
-import { CreateAccountButton, EditAccountDialog } from "@/components/account/account-dialog";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +14,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -38,24 +23,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { toastManager } from "@/components/ui/toast";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function AccountList({ tenantId }: { tenantId: string }) {
-  const user = useAuth();
-  const canWrite = user.role !== "Viewer";
   const query = useAccounts(tenantId);
   const accounts = query.data?.pages.flatMap((page) => page.data) ?? [];
 
   return (
     <>
-      {canWrite && (
-        <div className="flex justify-end">
-          <CreateAccountButton tenantId={tenantId} />
-        </div>
-      )}
-
       {query.isPending ? (
         <div className="flex flex-col gap-2">
           <Skeleton className="h-9 w-full" />
@@ -83,9 +59,7 @@ export function AccountList({ tenantId }: { tenantId: string }) {
             </EmptyMedia>
             <EmptyTitle>No accounts yet</EmptyTitle>
             <EmptyDescription>
-              {canWrite
-                ? "Create an account for a customer of this tenant."
-                : "Accounts will show up here once an admin creates them."}
+              Accounts show up here once the tenant's app creates them through the SDK.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -99,11 +73,6 @@ export function AccountList({ tenantId }: { tenantId: string }) {
                 <TableHead>Currency</TableHead>
                 <TableHead>Country</TableHead>
                 <TableHead>Created</TableHead>
-                {canWrite && (
-                  <TableHead className="w-12">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -123,13 +92,6 @@ export function AccountList({ tenantId }: { tenantId: string }) {
                   <TableCell className="text-muted-foreground">
                     {dateFormat.format(new Date(account.created_at))}
                   </TableCell>
-                  {canWrite && (
-                    <TableCell className="text-end">
-                      {!account.closed_at && (
-                        <AccountRowActions account={account} tenantId={tenantId} />
-                      )}
-                    </TableCell>
-                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -146,72 +108,6 @@ export function AccountList({ tenantId }: { tenantId: string }) {
           )}
         </>
       )}
-    </>
-  );
-}
-
-function AccountRowActions({ tenantId, account }: { tenantId: string; account: AccountResponse }) {
-  const [editing, setEditing] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
-  const closeAccount = useCloseAccount(tenantId);
-
-  return (
-    <>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button aria-label={`Actions for ${account.name}`} size="icon-sm" variant="ghost" />
-          }
-        >
-          <MoreHorizontalIcon aria-hidden="true" />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={() => setEditing(true)}>
-            <PencilIcon aria-hidden="true" />
-            Edit
-          </MenuItem>
-          <MenuItem onClick={() => setConfirmingClose(true)} variant="destructive">
-            <LockIcon aria-hidden="true" />
-            Close account
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-      <EditAccountDialog
-        account={account}
-        onOpenChange={setEditing}
-        open={editing}
-        tenantId={tenantId}
-      />
-      <AlertDialog onOpenChange={setConfirmingClose} open={confirmingClose}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Close {account.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              A closed account stays readable but can't be edited. Accounts are never deleted, and
-              closing can't be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>Cancel</AlertDialogClose>
-            <Button
-              loading={closeAccount.isPending}
-              onClick={() =>
-                closeAccount.mutate(account.id, {
-                  onSuccess: () => {
-                    toastManager.add({ title: "Account closed", type: "success" });
-                    setConfirmingClose(false);
-                  },
-                  onError: () =>
-                    toastManager.add({ title: "Couldn't close the account", type: "error" }),
-                })
-              }
-              variant="destructive"
-            >
-              Close account
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
     </>
   );
 }

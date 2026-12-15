@@ -34,7 +34,7 @@ Viewer can read everything and write nothing. Roles already exist in `user.role`
 | Resource                                      | Read               | Create / update / close | Delete or manage staff |
 | --------------------------------------------- | ------------------ | ----------------------- | ---------------------- |
 | Tenants                                       | any staff          | SuperAdmin, Admin       | n/a                    |
-| Accounts                                      | any staff          | SuperAdmin, Admin       | n/a                    |
+| Accounts                                      | any staff          | none (SDK only)         | n/a                    |
 | Users                                         | any staff          | SuperAdmin              | SuperAdmin             |
 | Own profile (`GET /auth/me`, change password) | any signed-in user | any signed-in user      | n/a                    |
 

@@ -160,11 +160,18 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
         .post("/v1/tenants")
         .send({ name: `${PREFIX}${randomUUID()}` })
         .expect(403);
-      await agent.post(`/v1/tenants/${randomUUID()}/accounts`).send({}).expect(403);
       await agent
         .post("/v1/users")
         .send({ name: "X", email: `${randomUUID()}@${STAFF_DOMAIN}`, password: STAFF_PASSWORD })
         .expect(403);
+    });
+
+    it("no staff role can write accounts: they are created through the SDK", async () => {
+      const { agent } = await signInAs(app, "SuperAdmin");
+      const path = `/v1/tenants/${randomUUID()}/accounts`;
+      await agent.post(path).send({}).expect(404);
+      await agent.patch(`${path}/${randomUUID()}`).send({}).expect(404);
+      await agent.delete(`${path}/${randomUUID()}`).expect(404);
     });
 
     it("Admin can create tenants but not manage users", async () => {

@@ -1,8 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-
-import type { CreateAccount, UpdateAccount } from "@lofibill/contract/staff";
+import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { accountApi } from "@/lib/api";
 
@@ -17,31 +15,5 @@ export function useAccounts(tenantId: string) {
       accountApi.list(tenantId, { limit: ACCOUNTS_PAGE_SIZE, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
-  });
-}
-
-function useInvalidateAccounts(tenantId: string) {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: accountsKey(tenantId) });
-}
-
-export function useCreateAccount(tenantId: string) {
-  return useMutation({
-    mutationFn: (body: CreateAccount) => accountApi.create(tenantId, body),
-    onSuccess: useInvalidateAccounts(tenantId),
-  });
-}
-
-export function useUpdateAccount(tenantId: string, id: string) {
-  return useMutation({
-    mutationFn: (body: UpdateAccount) => accountApi.update(tenantId, id, body),
-    onSuccess: useInvalidateAccounts(tenantId),
-  });
-}
-
-export function useCloseAccount(tenantId: string) {
-  return useMutation({
-    mutationFn: (id: string) => accountApi.close(tenantId, id),
-    onSuccess: useInvalidateAccounts(tenantId),
   });
 }

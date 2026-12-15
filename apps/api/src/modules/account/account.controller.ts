@@ -1,25 +1,9 @@
-import type { Response } from "express";
-
 import { Can } from "@nestjs/authorization";
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  Patch,
-  Post,
-  Query,
-  Res,
-} from "@nestjs/common";
+import { Controller, Get, Param, Query } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
-  ApiConflictResponse,
   ApiCookieAuth,
-  ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -35,16 +19,13 @@ import {
   accountIdParamSchema,
   accountListResponseSchema,
   accountResponseSchema,
-  type CreateAccount,
-  createAccountSchema,
   type ListAccountsQuery,
   listAccountsQuerySchema,
   tenantIdParamSchema,
-  type UpdateAccount,
-  updateAccountSchema,
 } from "./account.dto.js";
 import { AccountService } from "./account.service.js";
 
+// Read-only for staff: accounts are created and changed by a tenant's own app through the SDK.
 @ApiTags("accounts")
 @ApiCookieAuth("session")
 @ApiUnauthorizedResponse({ description: "Not signed in" })
@@ -52,27 +33,6 @@ import { AccountService } from "./account.service.js";
 @Controller("tenants/:tenantId/accounts")
 export class AccountController {
   constructor(private readonly accountService: AccountService) {}
-
-  @Post()
-  @Can(BillingPolicy, "write")
-  @ApiOperation({
-    summary: "Create an account",
-  })
-  @ApiCreatedResponse({ standardSchema: accountResponseSchema })
-  @ApiBadRequestResponse({ description: "Invalid body or id" })
-  @ApiNotFoundResponse({ description: "No such tenant" })
-  @ApiConflictResponse({
-    description: "The email is already used by another account of the tenant",
-  })
-  async create(
-    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
-    @Body({ schema: createAccountSchema }) body: CreateAccount,
-    @Res({ passthrough: true }) res: Response
-  ): Promise<AccountResponse> {
-    const account = await this.accountService.create(tenantId, body);
-    res.setHeader("Location", `/v1/tenants/${tenantId}/accounts/${account.id}`);
-    return account;
-  }
 
   @Get()
   @Can(BillingPolicy, "read")
@@ -97,41 +57,5 @@ export class AccountController {
     @Param("id", { schema: accountIdParamSchema }) id: string
   ): Promise<AccountResponse> {
     return this.accountService.findOne(tenantId, id);
-  }
-
-  @Patch(":id")
-  @Can(BillingPolicy, "write")
-  @ApiOperation({
-    summary: "Update an account",
-    description: "The currency can't be changed. A closed account can't be updated.",
-  })
-  @ApiOkResponse({ standardSchema: accountResponseSchema })
-  @ApiBadRequestResponse({ description: "Invalid body or id" })
-  @ApiNotFoundResponse({ description: "No such account" })
-  @ApiConflictResponse({ description: "The email is taken, or the account is closed" })
-  update(
-    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
-    @Param("id", { schema: accountIdParamSchema }) id: string,
-    @Body({ schema: updateAccountSchema }) body: UpdateAccount
-  ): Promise<AccountResponse> {
-    return this.accountService.update(tenantId, id, body);
-  }
-
-  @Delete(":id")
-  @Can(BillingPolicy, "write")
-  @HttpCode(204)
-  @ApiOperation({
-    summary: "Close an account",
-    description:
-      "Accounts are never deleted: this closes it, and it stays readable with `closed_at` set.",
-  })
-  @ApiNoContentResponse({ description: "Closed" })
-  @ApiBadRequestResponse({ description: "Invalid id" })
-  @ApiNotFoundResponse({ description: "No such account" })
-  close(
-    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
-    @Param("id", { schema: accountIdParamSchema }) id: string
-  ): Promise<void> {
-    return this.accountService.close(tenantId, id);
   }
 }

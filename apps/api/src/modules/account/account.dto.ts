@@ -3,7 +3,13 @@ import type { AccountResponse } from "@lofibill/contract/staff";
 import type { Account } from "@/database/types/account.table.js";
 
 export { tenantIdParamSchema } from "@lofibill/contract/common";
-// The schemas are shared with the web app, so they live in the contract; this file keeps the
+export {
+  type CreateAccount,
+  createAccountSchema,
+  type UpdateAccount,
+  updateAccountSchema,
+} from "@lofibill/contract/sdk";
+// The schemas live in the contract (read ones in `staff`, write ones in `sdk`); this file keeps the
 // mapping from a database row, which the contract can't know about.
 export {
   type AccountListResponse,
@@ -11,12 +17,8 @@ export {
   accountIdParamSchema,
   accountListResponseSchema,
   accountResponseSchema,
-  type CreateAccount,
-  createAccountSchema,
   type ListAccountsQuery,
   listAccountsQuerySchema,
-  type UpdateAccount,
-  updateAccountSchema,
 } from "@lofibill/contract/staff";
 
 export function toAccountResponse(account: Account): AccountResponse {
