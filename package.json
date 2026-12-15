@@ -8,6 +8,7 @@
   },
   "scripts": {
     "api": "pnpm -F api",
+    "web": "pnpm -F web",
     "build": "pnpm -r build",
     "dev": "pnpm -r --parallel dev",
     "test": "pnpm -r test",
