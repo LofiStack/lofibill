@@ -11,7 +11,7 @@ import {
 } from "@lofibill/contract/common";
 import type { UserResponse } from "@lofibill/contract/staff";
 
-import { useAuth } from "@/hooks/use-auth";
+import { useAuth, useCan } from "@/hooks/use-auth";
 import { useDeleteUser, useUsers } from "@/hooks/use-users";
 
 import {
@@ -66,8 +66,7 @@ const statusItems = [
 
 export function UserList() {
   const me = useAuth();
-  // Mirrors the API's UserPolicy: every staff member can look, only a SuperAdmin changes users.
-  const canManage = me.role === "SuperAdmin";
+  const canManage = useCan("user", "manage");
   const [role, setRole] = useState<UserRole | typeof ALL>(ALL);
   const [status, setStatus] = useState<UserStatus | typeof ALL>(ALL);
   const query = useUsers({

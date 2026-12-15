@@ -15,7 +15,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 
-import { BillingPolicy } from "@/modules/auth/policies/billing.policy.js";
+import { TenantPolicy } from "@/modules/auth/policies/policies.js";
 
 import {
   type CreateTenant,
@@ -47,7 +47,7 @@ export class TenantController {
   constructor(private readonly tenantService: TenantService) {}
 
   @Post()
-  @Can(BillingPolicy, "write")
+  @Can(TenantPolicy, "write")
   @ApiOperation({
     summary: "Create a tenant",
     description:
@@ -66,7 +66,7 @@ export class TenantController {
   }
 
   @Get()
-  @Can(BillingPolicy, "read")
+  @Can(TenantPolicy, "read")
   @ApiOperation({ summary: "List tenants, oldest first, one page at a time" })
   @ApiOkResponse({ standardSchema: tenantListResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid query" })
@@ -77,7 +77,7 @@ export class TenantController {
   }
 
   @Get(":id")
-  @Can(BillingPolicy, "read")
+  @Can(TenantPolicy, "read")
   @ApiOperation({ summary: "Get a tenant" })
   @ApiOkResponse({ standardSchema: tenantResponseSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
@@ -87,7 +87,7 @@ export class TenantController {
   }
 
   @Patch(":id")
-  @Can(BillingPolicy, "write")
+  @Can(TenantPolicy, "write")
   @ApiOperation({
     summary: "Update a tenant",
     description: "Only the name can change. The API keys are replaced with `api-keys/rotate`.",
@@ -104,7 +104,7 @@ export class TenantController {
   }
 
   @Post(":id/api-keys/rotate")
-  @Can(BillingPolicy, "write")
+  @Can(TenantPolicy, "write")
   @HttpCode(200)
   @ApiOperation({
     summary: "Replace a tenant's API keys",

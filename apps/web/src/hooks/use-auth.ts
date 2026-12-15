@@ -5,6 +5,8 @@ import { useContext } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { type Action, can, type Resource } from "@lofibill/contract/staff";
+
 import { authApi } from "@/lib/api";
 import { AuthContext } from "@/providers/auth-provider";
 
@@ -13,6 +15,14 @@ export function useAuth() {
   const user = useContext(AuthContext);
   if (!user) throw new Error("useAuth must be used within AuthProvider");
   return user;
+}
+
+/**
+ * Whether the signed-in user may do `action` on `resource`, from the same table the API enforces.
+ * It only decides what to show; the API still answers 403 to anything not allowed.
+ */
+export function useCan<R extends Resource>(resource: R, action: Action<R>): boolean {
+  return can(useAuth(), resource, action);
 }
 
 export function useSignIn() {

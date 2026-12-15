@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { PLAN_STATUSES, type PlanStatus } from "@lofibill/contract/common";
 
-import { useAuth } from "@/hooks/use-auth";
+import { useCan } from "@/hooks/use-auth";
 import { usePlans } from "@/hooks/use-plans";
 import { formatInterval, formatMoney } from "@/lib/money";
 
@@ -31,8 +31,7 @@ import {
 } from "@/components/ui/table";
 
 export function PlanList({ tenantId }: { tenantId: string }) {
-  const user = useAuth();
-  const canWrite = user.role !== "Viewer";
+  const canWrite = useCan("plan", "write");
   const [status, setStatus] = useState<PlanStatus>("Active");
   const query = usePlans(tenantId, status);
   const plans = query.data?.pages.flatMap((page) => page.data) ?? [];

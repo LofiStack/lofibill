@@ -12,7 +12,7 @@ import { useState } from "react";
 import { FEATURE_STATUSES, type FeatureStatus } from "@lofibill/contract/common";
 import type { FeatureResponse } from "@lofibill/contract/staff";
 
-import { useAuth } from "@/hooks/use-auth";
+import { useCan } from "@/hooks/use-auth";
 import { useFeatures, useSetFeatureArchived } from "@/hooks/use-features";
 import { isApiError } from "@/lib/api";
 
@@ -40,8 +40,7 @@ import {
 import { toastManager } from "@/components/ui/toast";
 
 export function FeatureList({ tenantId }: { tenantId: string }) {
-  const user = useAuth();
-  const canWrite = user.role !== "Viewer";
+  const canWrite = useCan("feature", "write");
   const [status, setStatus] = useState<FeatureStatus>("Active");
   const query = useFeatures(tenantId, status);
   const features = query.data?.pages.flatMap((page) => page.data) ?? [];

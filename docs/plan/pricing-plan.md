@@ -135,7 +135,7 @@ Unit tests cover every row of this list, including the boundary (exactly at the 
 
 ## API
 
-All routes are under `/tenants/:tenantId`, use the existing `BillingPolicy` (SuperAdmin and Admin write, all staff read), and follow the account module's decorators (`@ApiCookieAuth`, a documented response per status, `snake_case` fields, strict write bodies). Plans and features have no `DELETE`; only entitlements can be removed. An unknown tenant gives 404 on every route (a missing tenant on create would otherwise surface as a foreign-key violation and a 500).
+All routes are under `/tenants/:tenantId`, use `FeaturePolicy` and `PlanPolicy` (SuperAdmin and Admin write, all staff read), and follow the account module's decorators (`@ApiCookieAuth`, a documented response per status, `snake_case` fields, strict write bodies). Plans and features have no `DELETE`; only entitlements can be removed. An unknown tenant gives 404 on every route (a missing tenant on create would otherwise surface as a foreign-key violation and a 500).
 
 **Features**
 

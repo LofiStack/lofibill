@@ -27,7 +27,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 
-import { UserPolicy } from "@/modules/auth/policies/user.policy.js";
+import { UserPolicy } from "@/modules/auth/policies/policies.js";
 
 import {
   type CreateUser,
