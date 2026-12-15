@@ -6,10 +6,7 @@ export const instant = false;
 export default async function TenantLayout({
   children,
   params,
-}: {
-  children: React.ReactNode;
-  params: Promise<{ tenantId: string }>;
-}) {
+}: LayoutProps<"/dashboard/tenants/[tenantId]">) {
   const { tenantId } = await params;
 
   return (

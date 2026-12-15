@@ -4,7 +4,9 @@ import { AccountList } from "@/components/account/account-list";
 
 export const metadata: Metadata = { title: "Accounts" };
 
-export default async function AccountsPage({ params }: { params: Promise<{ tenantId: string }> }) {
+export default async function AccountsPage({
+  params,
+}: PageProps<"/dashboard/tenants/[tenantId]/accounts">) {
   const { tenantId } = await params;
   return <AccountList tenantId={tenantId} />;
 }
