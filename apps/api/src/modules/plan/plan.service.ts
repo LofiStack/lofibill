@@ -165,7 +165,7 @@ export class PlanService {
     featureId: string,
     terms: EntitlementTermsInput
   ): Promise<PlanEntitlementResponse> {
-    return this.databaseService.withTransaction(async (trx) => {
+    const { entitlement, sync } = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, planId, trx);
       const [feature] = await this.featureService.findForGrant(tenantId, [featureId], trx);
       if (!feature) throw new NotFoundException("Feature not found");
@@ -178,24 +178,33 @@ export class PlanService {
         { ...terms, tenant_id: tenantId, plan_id: planId, feature_id: featureId },
         trx
       );
-      return toPlanEntitlementResponse({
-        ...row,
-        key: feature.key,
-        name: feature.name,
-        type: feature.type,
-      });
+      return {
+        entitlement: toPlanEntitlementResponse({
+          ...row,
+          key: feature.key,
+          name: feature.name,
+          type: feature.type,
+        }),
+        sync: await this.flexpriceSync.markDirty(tenantId, "plan", planId, trx),
+      };
     });
+    await this.flexpriceSync.dispatch(sync);
+    return entitlement;
   }
 
   /** Removes the entitlement, so the plan no longer includes the feature. Idempotent. */
   async removeEntitlement(tenantId: string, planId: string, featureId: string): Promise<void> {
-    await this.databaseService.withTransaction(async (trx) => {
+    const sync = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, planId, trx);
       const removed = await this.planFeatureRepository.delete(tenantId, planId, featureId, trx);
-      if (!removed && !(await this.featureService.exists(tenantId, featureId))) {
+      if (removed) return this.flexpriceSync.markDirty(tenantId, "plan", planId, trx);
+      if (!(await this.featureService.exists(tenantId, featureId))) {
         throw new NotFoundException("Feature not found");
       }
+      return undefined;
     });
+    // Nothing removed, nothing for Flexprice to learn.
+    if (sync) await this.flexpriceSync.dispatch(sync);
   }
 
   /**

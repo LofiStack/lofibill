@@ -180,6 +180,40 @@ describe("PlanService", () => {
       expect(order).toEqual(["markDirty", "commit", "dispatch"]);
     });
 
+    it("upsertEntitlement marks the plan dirty", async () => {
+      const order = trackOrder();
+      planFeatureRepository.upsert.mockResolvedValue(entitlementRow());
+      await service.upsertEntitlement(TENANT, PLAN, QUOTA, quotaTerms);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("removeEntitlement marks the plan dirty when it removed one", async () => {
+      const order = trackOrder();
+      planFeatureRepository.delete.mockResolvedValue(true);
+      await service.removeEntitlement(TENANT, PLAN, QUOTA);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("removeEntitlement of a missing entitlement does not", async () => {
+      planFeatureRepository.delete.mockResolvedValue(false);
+      featureService.exists.mockResolvedValue(true);
+      await service.removeEntitlement(TENANT, PLAN, QUOTA);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("an invalid upsertEntitlement does not mark or dispatch", async () => {
+      await expect(
+        service.upsertEntitlement(TENANT, PLAN, QUOTA, { ...quotaTerms, enforcement: null })
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
     it("a failed update does not dispatch", async () => {
       planRepository.update.mockResolvedValue(undefined);
       await expect(service.update(TENANT, PLAN, { name: "X" })).rejects.toBeInstanceOf(
