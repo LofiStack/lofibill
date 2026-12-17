@@ -76,7 +76,7 @@ export const envSchema = z
       .transform((email) => email.toLowerCase())
       .default(DEFAULT_SEED_SUPERADMIN.email),
     SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
-    /** Mirror tenants, plans and usage to Flexprice through the BullMQ worker. */
+    /** Push features, plans (price and entitlements) and accounts to Flexprice (BullMQ worker). */
     FLEXPRICE_SYNC_ENABLED: z.stringbool().default(false),
     FLEXPRICE_API_URL: z.url().default("https://us.api.flexprice.io/v1"),
     /** Base64 of exactly 32 bytes (AES-256). Encrypts the per-tenant Flexprice API keys. */

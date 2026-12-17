@@ -36,7 +36,7 @@ Source: `internal/api/router.go`, `internal/types/customer.go`, `feature.go`, `p
 - Customer by external id: `GET /customers/external/{external_id}` (same handler as `GET /customers/lookup/{lookup_key}`). Returns the customer object; 404 if absent. There is no `external_customer_id` path; the field is `external_id`.
 - Customer update by external id (UNVERIFIED, from `internal/api/router.go` and `v1/customer.go`): `PUT /customers?external_customer_id={external_id}` with the update body; `PUT /customers/{id}` takes the Flexprice id instead. The path-based `/customers/external/...` form is GET only.
 - Customer search: `POST /customers/search` with body `{ "external_id": "...", "external_ids": [...], "email": "...", "limit": n }`.
-- Feature by lookup key: `POST /features/search` with `{ "lookup_key": "...", "limit": 1 }`. `lookup_keys` (array), `feature_ids`, `meter_ids`, `name_contains` also exist. `GET /features?lookup_key=` takes the same filter as query params. There is no `GET /features/lookup/{key}`.
+- Feature by lookup key: `POST /features/search` with `{ "lookup_key": "...", "limit": 100 }` (what the client sends; the match is checked client-side). `lookup_keys` (array), `feature_ids`, `meter_ids`, `name_contains` also exist. `GET /features?lookup_key=` takes the same filter as query params. There is no `GET /features/lookup/{key}`.
 - Plan by lookup key: `GET /plans?lookup_key=...` or `POST /plans/search` with `{ "lookup_key": "..." }` (`PlanFilter.lookup_key`, a string).
 - Price by lookup key: `GET /prices/lookup/{lookup_key}`; `POST /prices/search` too.
 - Filter defaults: `limit` is 1 to 1000, default 50; `status` filter exists (`published`, `archived`, `deleted`), so check the default includes what you need.
@@ -166,6 +166,9 @@ Follow-ups:
 - Reject an unsupported quota reset or an unlimited capacity when it is written (or show the failed sync to staff). Today the staff API accepts it and only the plan's sync fails, permanently.
 - A change to a plan's interval strands its quotas: a `month` quota on a plan that becomes annual (or a `day` quota whose plan stops being daily) makes the plan's sync fail until the quota is changed too.
 - `limit_value` 0 needs live verification on the legacy (non-grant) path: Flexprice's update reads `usage_limit: 0` as "no limit", and a create with 0 may also read as unlimited.
+- The key a tenant pastes must belong to the same Flexprice tenant as before. The sync rows hold that tenant's ids (`flexprice_id`, `meta`), so a key for another Flexprice tenant would update ids that don't exist there. Switching tenants needs those reset first, which is not built.
+- `last_error` keeps Flexprice's error message verbatim, and staff see it through `GET /v1/tenants/:tenantId/flexprice/sync`. If Flexprice echoes input (an email, a name) in a message, that personal data is stored and shown. Trim or map messages if that proves true.
+- A crash after `createPrice` returns but before its checkpoint leaves an unrecorded price, and the retry creates a second one. Give the price a deterministic `lookup_key` and check `GET /prices/lookup/{lookup_key}` before creating to close it.
 
 ## Rate limits
 
