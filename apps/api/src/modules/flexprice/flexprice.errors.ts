@@ -1,0 +1,29 @@
+/** Network failure, timeout, 5xx or 429. Worth retrying. */
+export class FlexpriceTransientError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs?: number
+  ) {
+    super(message);
+    this.name = "FlexpriceTransientError";
+  }
+}
+
+/** 401 or 403: the tenant's key is wrong or lacks rights. Permanent. */
+export class FlexpriceAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FlexpriceAuthError";
+  }
+}
+
+/** Any other 4xx. Permanent. */
+export class FlexpriceRejectedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "FlexpriceRejectedError";
+  }
+}

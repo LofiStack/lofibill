@@ -1,0 +1,252 @@
+import { z } from "zod";
+
+import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+
+import type { Env } from "@/config/env.schema.js";
+
+import {
+  FlexpriceAuthError,
+  FlexpriceRejectedError,
+  FlexpriceTransientError,
+} from "./flexprice.errors.js";
+
+const TIMEOUT_MS = 10_000;
+
+const idSchema = z.object({ id: z.string() });
+const listSchema = z.object({
+  items: z.array(z.object({ id: z.string(), lookup_key: z.string().nullish() })).nullish(),
+});
+// Flexprice documents `{ message }`; the brief names `error.message`. Accept both.
+const errorBodySchema = z.object({
+  message: z.string().optional(),
+  error: z.object({ message: z.string().optional() }).optional(),
+});
+
+export type FlexpriceId = { id: string };
+
+// Bodies follow docs/plan/flexprice-api-notes.md. Kept loose on purpose: later tasks add fields.
+export interface FlexpriceCustomerBody {
+  external_id?: string;
+  name?: string;
+  email?: string;
+  metadata?: Record<string, string>;
+}
+export interface FlexpriceFeatureBody {
+  name?: string;
+  type?: "boolean" | "metered" | "static";
+  lookup_key?: string;
+  description?: string;
+  meter?: {
+    name: string;
+    event_name: string;
+    aggregation: { type: string; field?: string };
+    reset_usage: "BILLING_PERIOD" | "NEVER";
+  };
+  [field: string]: unknown;
+}
+export interface FlexpricePlanBody {
+  name?: string;
+  lookup_key?: string;
+  description?: string;
+  [field: string]: unknown;
+}
+export interface FlexpricePriceBody {
+  entity_type?: "PLAN";
+  entity_id: string;
+  type?: "FIXED" | "USAGE";
+  billing_model?: string;
+  billing_period?: string;
+  billing_period_count?: number;
+  invoice_cadence?: "ARREAR" | "ADVANCE";
+  price_unit_type?: "FIAT";
+  amount?: string;
+  currency?: string;
+  start_date?: string;
+  end_date?: string;
+  lookup_key?: string;
+  [field: string]: unknown;
+}
+export interface FlexpriceEntitlementBody {
+  plan_id?: string;
+  feature_id?: string;
+  feature_type?: "boolean" | "metered" | "static";
+  is_enabled?: boolean;
+  usage_limit?: number | null;
+  usage_reset_period?: string;
+  is_soft_limit?: boolean;
+  static_value?: string;
+  grant_unlimited?: boolean;
+  [field: string]: unknown;
+}
+
+function parseRetryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+@Injectable()
+export class FlexpriceClient {
+  private readonly baseUrl: string;
+  /** Swappable in tests; never needs setting in production. */
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args);
+
+  constructor(configService: ConfigService<Env, true>) {
+    this.baseUrl = configService.get("FLEXPRICE_API_URL", { infer: true }).replace(/\/+$/, "");
+  }
+
+  async request<T = unknown>(
+    apiKey: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown
+  ): Promise<T> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers: { "x-api-key": apiKey, "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      // Only the error name: the message can echo the URL, and must never carry the key or body.
+      const name = error instanceof Error ? error.name : "unknown error";
+      throw new FlexpriceTransientError(`Flexprice request failed (${name})`);
+    }
+
+    const text = await response.text().catch(() => "");
+    if (response.ok) return (text ? JSON.parse(text) : undefined) as T;
+
+    const { status } = response;
+    const detail = this.errorDetail(text);
+    const message = `Flexprice responded ${status}${detail ? `: ${detail}` : ""}`;
+    if (status === 429 || status >= 500) {
+      throw new FlexpriceTransientError(
+        message,
+        parseRetryAfter(response.headers.get("retry-after"))
+      );
+    }
+    if (status === 401 || status === 403) throw new FlexpriceAuthError(message);
+    throw new FlexpriceRejectedError(message, status);
+  }
+
+  private errorDetail(text: string): string | undefined {
+    try {
+      const parsed = errorBodySchema.safeParse(JSON.parse(text));
+      return parsed.success ? (parsed.data.error?.message ?? parsed.data.message) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async requestId(
+    apiKey: string,
+    method: "POST" | "PUT",
+    path: string,
+    body: unknown
+  ): Promise<FlexpriceId> {
+    return idSchema.parse(await this.request(apiKey, method, path, body));
+  }
+
+  private async findByLookupKey(
+    apiKey: string,
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    lookupKey: string
+  ): Promise<FlexpriceId | undefined> {
+    const { items } = listSchema.parse(await this.request(apiKey, method, path, body));
+    // Never trust that the server filter narrowed the list.
+    const hit = items?.find((item) => item.lookup_key === lookupKey);
+    return hit ? { id: hit.id } : undefined;
+  }
+
+  async findCustomer(apiKey: string, externalId: string): Promise<FlexpriceId | undefined> {
+    try {
+      const found = await this.request(
+        apiKey,
+        "GET",
+        `/customers/external/${encodeURIComponent(externalId)}`
+      );
+      return idSchema.parse(found);
+    } catch (error) {
+      if (error instanceof FlexpriceRejectedError && error.status === 404) return undefined;
+      throw error;
+    }
+  }
+
+  createCustomer(apiKey: string, body: FlexpriceCustomerBody) {
+    return this.requestId(apiKey, "POST", "/customers", body);
+  }
+
+  updateCustomer(apiKey: string, externalId: string, body: FlexpriceCustomerBody) {
+    // Source: router.go `PUT /customers` takes `?external_customer_id=` (not in the Task 1 notes).
+    return this.requestId(
+      apiKey,
+      "PUT",
+      `/customers?external_customer_id=${encodeURIComponent(externalId)}`,
+      body
+    );
+  }
+
+  findFeature(apiKey: string, lookupKey: string) {
+    return this.findByLookupKey(
+      apiKey,
+      "POST",
+      "/features/search",
+      { lookup_key: lookupKey, limit: 1 },
+      lookupKey
+    );
+  }
+
+  createFeature(apiKey: string, body: FlexpriceFeatureBody) {
+    return this.requestId(apiKey, "POST", "/features", body);
+  }
+
+  updateFeature(apiKey: string, id: string, body: FlexpriceFeatureBody) {
+    return this.requestId(apiKey, "PUT", `/features/${encodeURIComponent(id)}`, body);
+  }
+
+  findPlan(apiKey: string, lookupKey: string) {
+    return this.findByLookupKey(
+      apiKey,
+      "GET",
+      `/plans?lookup_key=${encodeURIComponent(lookupKey)}`,
+      undefined,
+      lookupKey
+    );
+  }
+
+  createPlan(apiKey: string, body: FlexpricePlanBody) {
+    return this.requestId(apiKey, "POST", "/plans", body);
+  }
+
+  updatePlan(apiKey: string, id: string, body: FlexpricePlanBody) {
+    return this.requestId(apiKey, "PUT", `/plans/${encodeURIComponent(id)}`, body);
+  }
+
+  createPrice(apiKey: string, body: FlexpricePriceBody) {
+    return this.requestId(apiKey, "POST", "/prices", body);
+  }
+
+  /** Terminates the price (sets its end date); Flexprice keeps the row. The body must be JSON. */
+  async deletePrice(apiKey: string, id: string): Promise<void> {
+    await this.request(apiKey, "DELETE", `/prices/${encodeURIComponent(id)}`, {});
+  }
+
+  createEntitlement(apiKey: string, body: FlexpriceEntitlementBody) {
+    return this.requestId(apiKey, "POST", "/entitlements", body);
+  }
+
+  updateEntitlement(apiKey: string, id: string, body: FlexpriceEntitlementBody) {
+    return this.requestId(apiKey, "PUT", `/entitlements/${encodeURIComponent(id)}`, body);
+  }
+
+  async deleteEntitlement(apiKey: string, id: string): Promise<void> {
+    await this.request(apiKey, "DELETE", `/entitlements/${encodeURIComponent(id)}`);
+  }
+}
