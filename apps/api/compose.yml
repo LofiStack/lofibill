@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: billing
       POSTGRES_DB: billing
     ports:
-      - 127.0.0.1:5432:5432
+      - 127.0.0.1:${POSTGRES_PORT:-5432}:5432
     volumes:
       - pgdata:/var/lib/postgresql
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro # client_demo DB (fresh volumes only)
@@ -25,7 +25,7 @@ services:
     # noeviction: BullMQ queue keys must never be evicted.
     command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
     ports:
-      - 127.0.0.1:6379:6379
+      - 127.0.0.1:${REDIS_PORT:-6379}:6379
     volumes:
       - redisdata:/data
     healthcheck:

@@ -10,8 +10,8 @@ export default defineConfig({
     env: {
       NODE_ENV: "test",
       LOG_LEVEL: "fatal",
-      DATABASE_URL: "postgresql://billing:billing@localhost:5432/billing",
-      REDIS_URL: "redis://localhost:6379",
+      DATABASE_URL: `postgresql://billing:billing@localhost:${process.env.POSTGRES_PORT ?? 5432}/billing`,
+      REDIS_URL: `redis://localhost:${process.env.REDIS_PORT ?? 6379}`,
       CORS_ORIGINS: "https://app.example.com",
       RATE_LIMIT_ENABLED: "false",
       // The test client talks plain HTTP, which a Secure cookie would not be sent over.
