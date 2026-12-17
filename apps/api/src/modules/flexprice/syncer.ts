@@ -1,0 +1,40 @@
+import type { FlexpriceSync, SyncEntityType } from "@/database/types/flexprice-sync.table.js";
+
+import type { FlexpriceClient } from "./flexprice.client.js";
+
+/** Injection token for the `Partial<Record<SyncEntityType, Syncer>>` map the runner dispatches on. */
+export const SYNCERS = "FLEXPRICE_SYNCERS";
+
+export interface SyncContext {
+  row: FlexpriceSync;
+  apiKey: string;
+  client: FlexpriceClient;
+  /** The Flexprice id of another entity, once it has been synced. */
+  flexpriceIdOf(type: SyncEntityType, entityId: string): Promise<string | undefined>;
+}
+
+/** `meta` replaces the row's meta, so return all of it every time. */
+export type SyncResult = { flexpriceId: string; meta: Record<string, unknown> };
+
+export interface Syncer {
+  sync(ctx: SyncContext): Promise<SyncResult>;
+}
+
+/** The entity needs another one (its parent) in Flexprice first. Retried soon, no attempt counted. */
+export class ParentNotSyncedError extends Error {
+  constructor(
+    readonly type: SyncEntityType,
+    readonly entityId: string
+  ) {
+    super(`The ${type} ${entityId} is not synced to Flexprice yet`);
+    this.name = "ParentNotSyncedError";
+  }
+}
+
+/** The entity can't be expressed in Flexprice. Permanent. */
+export class UnsupportedMappingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedMappingError";
+  }
+}
