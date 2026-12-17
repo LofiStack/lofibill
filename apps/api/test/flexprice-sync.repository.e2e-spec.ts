@@ -71,7 +71,7 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     const first = await repository.markDirty(tenantId, "feature", featureId);
     expect(first).toMatchObject({ status: "pending", version: 1, synced_version: 0, attempts: 0 });
 
-    await repository.failPermanently(first.id, "boom");
+    await repository.failPermanently(first.id, 1, "boom");
     const second = await repository.markDirty(tenantId, "feature", featureId);
 
     expect(second).toMatchObject({
@@ -139,6 +139,76 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     expect(await repository.claim(row.id, 60)).toMatchObject({ version: 2 });
   });
 
+  it("complete never moves synced_version backwards", async () => {
+    const tenantId = await createTenant();
+    const featureId = await createFeature(tenantId);
+    const row = await repository.markDirty(tenantId, "feature", featureId);
+    await repository.claim(row.id, 60);
+    await repository.markDirty(tenantId, "feature", featureId);
+    await repository.complete(row.id, 2, { flexpriceId: "fp_1", meta: {} });
+
+    // A late worker that held the expired v1 lease finishes after v2 was synced.
+    await repository.complete(row.id, 1, { flexpriceId: "fp_1", meta: {} });
+
+    expect(await repository.findByEntity("feature", featureId)).toMatchObject({
+      status: "synced",
+      version: 2,
+      synced_version: 2,
+    });
+  });
+
+  it.each([
+    ["failPermanently", (id: string) => repository.failPermanently(id, 1, "422 rejected")],
+    [
+      "retryLater",
+      (id: string) => repository.retryLater(id, 1, "503", new Date("2999-01-01T00:00:00Z")),
+    ],
+  ] as const)(
+    "%s with a stale claimedVersion leaves the row pending, due and unlocked",
+    async (_, fail) => {
+      const tenantId = await createTenant();
+      const featureId = await createFeature(tenantId);
+      const row = await repository.markDirty(tenantId, "feature", featureId);
+      await repository.claim(row.id, 60);
+      await repository.markDirty(tenantId, "feature", featureId); // edited while syncing v1
+
+      await fail(row.id);
+
+      const after = await repository.findByEntity("feature", featureId);
+      expect(after).toMatchObject({
+        status: "pending",
+        version: 2,
+        attempts: 0,
+        last_error: null,
+        locked_until: null,
+      });
+      expect((await repository.listDue(1000)).map((due) => due.id)).toContain(row.id);
+    }
+  );
+
+  it("failPermanently and retryLater with the current version record the failure", async () => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+    await repository.claim(row.id, 60);
+    const later = new Date("2999-01-01T00:00:00Z");
+
+    await repository.retryLater(row.id, 1, "503", later);
+    expect(await repository.findByEntity("feature", row.entity_id)).toMatchObject({
+      status: "pending",
+      attempts: 1,
+      last_error: "503",
+      next_attempt_at: later,
+      locked_until: null,
+    });
+
+    await repository.failPermanently(row.id, 1, "422");
+    expect(await repository.findByEntity("feature", row.entity_id)).toMatchObject({
+      status: "failed",
+      attempts: 2,
+      last_error: "422",
+    });
+  });
+
   it("listDue skips tenants without a Flexprice key", async () => {
     const withKey = await createTenant();
     const withoutKey = await createTenant(null);
@@ -168,8 +238,9 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
 
     expect(await repository.retry(tenantId, row.id)).toBe(false);
 
-    await repository.retryLater(row.id, "503", new Date("2999-01-01T00:00:00Z"));
-    await repository.failPermanently(row.id, "gave up");
+    await repository.retryLater(row.id, 1, "503", new Date("2999-01-01T00:00:00Z"));
+    await repository.failPermanently(row.id, 1, "gave up");
+    expect(await repository.claim(row.id, 60)).toBeUndefined(); // a failed row is never claimed
     expect(await repository.retry(otherTenantId, row.id)).toBe(false);
     expect(await repository.retry(tenantId, row.id)).toBe(true);
 

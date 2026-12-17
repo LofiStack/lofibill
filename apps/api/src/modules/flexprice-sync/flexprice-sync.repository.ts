@@ -89,23 +89,33 @@ export class FlexpriceSyncRepository {
         last_error: null,
       })
       .where("id", "=", id)
+      // A late worker whose lease expired, finishing after a newer version was synced, changes
+      // nothing: its flexprice_id and meta are older, and synced_version must not go backwards.
+      .where("synced_version", "<", claimedVersion)
       .execute();
   }
 
+  /**
+   * Counts a failed attempt and puts the row off until `nextAttemptAt`. If the entity changed since
+   * the claim (`version` moved past `claimedVersion`), the failure is for an old version: the row
+   * stays as `markDirty` left it, unlocked and due now.
+   */
   async retryLater(
     id: string,
+    claimedVersion: number,
     error: string,
     nextAttemptAt: Date,
     executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<void> {
+    const current = sql<boolean>`version = ${claimedVersion}`;
     await executor
       .updateTable("flexprice_sync")
-      .set((eb) => ({
-        attempts: eb("attempts", "+", 1),
-        last_error: error,
-        next_attempt_at: nextAttemptAt,
+      .set({
+        attempts: sql<number>`case when ${current} then attempts + 1 else attempts end`,
+        last_error: sql<string | null>`case when ${current} then ${error} else last_error end`,
+        next_attempt_at: sql<Date>`case when ${current} then ${nextAttemptAt}::timestamptz else now() end`,
         locked_until: null,
-      }))
+      })
       .where("id", "=", id)
       .execute();
   }
@@ -123,20 +133,26 @@ export class FlexpriceSyncRepository {
       .execute();
   }
 
-  /** Stops retrying until staff call `retry` or the entity changes again. */
+  /**
+   * Stops retrying until staff call `retry` or the entity changes again. If the entity changed since
+   * the claim, the newer version may fix the error: the row stays pending, unlocked and due now.
+   */
   async failPermanently(
     id: string,
+    claimedVersion: number,
     error: string,
     executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<void> {
+    const current = sql<boolean>`version = ${claimedVersion}`;
     await executor
       .updateTable("flexprice_sync")
-      .set((eb) => ({
-        status: "failed",
-        attempts: eb("attempts", "+", 1),
-        last_error: error,
+      .set({
+        status: sql<SyncStatus>`case when ${current} then 'failed' else status end`,
+        attempts: sql<number>`case when ${current} then attempts + 1 else attempts end`,
+        last_error: sql<string | null>`case when ${current} then ${error} else last_error end`,
+        next_attempt_at: sql<Date>`case when ${current} then next_attempt_at else now() end`,
         locked_until: null,
-      }))
+      })
       .where("id", "=", id)
       .execute();
   }
@@ -236,6 +252,8 @@ export class FlexpriceSyncRepository {
     executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<number> {
     let inserted = 0;
+    // Archived features and plans and closed accounts are included on purpose: archiving or
+    // closing isn't propagated to Flexprice, so their copies must still exist there.
     for (const table of ["feature", "plan", "account"] as const) {
       const result = await executor
         .insertInto("flexprice_sync")
