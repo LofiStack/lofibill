@@ -163,6 +163,39 @@ describe("flexprice sync routes (e2e, needs `pnpm api docker:up` and a migrated 
     seen(await admin.get(`/v1/tenants/${tenantId}/flexprice/sync?status=failed`).expect(200));
   });
 
+  it("saving a key requeues the tenant's failed rows", async () => {
+    const tenantId = await createTenant();
+    await createFeatures(tenantId, 2);
+    await admin
+      .put(`/v1/tenants/${tenantId}/flexprice/api-key`)
+      .send({ api_key: "wrong" })
+      .expect(204);
+    await db.kysely
+      .updateTable("flexprice_sync")
+      .set({ status: "failed", attempts: 5, last_error: "401" })
+      .where("tenant_id", "=", tenantId)
+      .execute();
+
+    await admin
+      .put(`/v1/tenants/${tenantId}/flexprice/api-key`)
+      .send({ api_key: SECRET })
+      .expect(204);
+    const status = seen(await admin.get(`/v1/tenants/${tenantId}/flexprice`).expect(200));
+    expect(status.body.counts).toEqual({ pending: 2, synced: 0, failed: 0 });
+  });
+
+  it("rejects an oversized or non-string api_key with 400 and does not echo it", async () => {
+    const tenantId = await createTenant();
+    const oversized = `${SECRET}${"x".repeat(520)}`;
+    for (const api_key of [oversized, 12345678, { nested: SECRET }]) {
+      const res = seen(
+        await admin.put(`/v1/tenants/${tenantId}/flexprice/api-key`).send({ api_key }).expect(400)
+      );
+      expect(res.text).not.toContain(SECRET);
+      expect(res.text).not.toContain("12345678");
+    }
+  });
+
   it("retry moves a failed row to pending", async () => {
     const tenantId = await createTenant();
     await createFeatures(tenantId, 2);

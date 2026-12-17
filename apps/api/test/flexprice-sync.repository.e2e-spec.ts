@@ -306,6 +306,31 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     expect(await repository.countByStatus(tenantId)).toEqual({ pending: 1, synced: 0, failed: 0 });
   });
 
+  it("retryAllFailed requeues only this tenant's failed rows", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    const failRow = async (tenant: string) => {
+      const row = await repository.markDirty(tenant, "plan", randomUUID());
+      await repository.failPermanently(row.id, 1, "401");
+      return row;
+    };
+    const a = await failRow(tenantId);
+    await failRow(tenantId);
+    const other = await failRow(otherTenantId);
+    await repository.markDirty(tenantId, "account", randomUUID()); // pending, untouched
+
+    expect(await repository.retryAllFailed(tenantId)).toBe(2);
+    expect(await repository.findByEntity("plan", a.entity_id)).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+    });
+    expect(await repository.findByEntity("plan", other.entity_id)).toMatchObject({
+      status: "failed",
+    });
+    expect(await repository.retryAllFailed(tenantId)).toBe(0);
+  });
+
   it("backfillTenant is idempotent and scoped to one tenant", async () => {
     const tenantId = await createTenant();
     const otherTenantId = await createTenant();

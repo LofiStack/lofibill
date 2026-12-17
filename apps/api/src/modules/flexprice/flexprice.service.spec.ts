@@ -43,6 +43,7 @@ describe("FlexpriceService", () => {
   };
   const repository = {
     backfillTenant: vi.fn(),
+    retryAllFailed: vi.fn(),
     retry: vi.fn(),
     findById: vi.fn(),
     listByTenant: vi.fn(),
@@ -64,6 +65,7 @@ describe("FlexpriceService", () => {
 
   it("connect encrypts the key, stores ciphertext and backfills", async () => {
     repository.backfillTenant.mockResolvedValue(7);
+    repository.retryAllFailed.mockResolvedValue(0);
     await expect(build(KEY_B64).connect(TENANT, PLAIN)).resolves.toEqual({ queued: 7 });
     const [id, stored] = tenantService.setFlexpriceKey.mock.calls[0] as [string, string];
     expect(id).toBe(TENANT);
@@ -71,8 +73,21 @@ describe("FlexpriceService", () => {
     expect(repository.backfillTenant).toHaveBeenCalledWith(TENANT);
   });
 
+  it("connect also requeues failed rows and counts them in queued", async () => {
+    repository.backfillTenant.mockResolvedValue(2);
+    repository.retryAllFailed.mockResolvedValue(3);
+    await expect(build(KEY_B64).connect(TENANT, PLAIN)).resolves.toEqual({ queued: 5 });
+    expect(repository.retryAllFailed).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("an unknown tenant is a 404 even when no encryption key is configured", async () => {
+    tenantService.findOne.mockRejectedValue(new NotFoundException("Tenant not found"));
+    await expect(build(undefined).connect(TENANT, PLAIN)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it("the stored value is never the plain key", async () => {
     repository.backfillTenant.mockResolvedValue(0);
+    repository.retryAllFailed.mockResolvedValue(0);
     await build(KEY_B64).connect(TENANT, PLAIN);
     const stored = tenantService.setFlexpriceKey.mock.calls[0]?.[1] as string;
     expect(stored).not.toContain(PLAIN);

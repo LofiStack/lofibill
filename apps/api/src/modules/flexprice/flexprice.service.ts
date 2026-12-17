@@ -32,14 +32,17 @@ export class FlexpriceService {
   /**
    * Stores the tenant's Flexprice key encrypted, then queues a row for everything the tenant
    * already has. The rows are `pending`, so the sweeper picks them up. Safe to repeat: it replaces
-   * the key and only creates the rows that are missing.
+   * the key, creates the rows that are missing and moves failed rows back to pending.
    */
   async connect(tenantId: string, apiKey: string): Promise<{ queued: number }> {
+    await this.tenantService.findOne(tenantId); // 404 before anything else
     if (!this.encryptionKey) {
       throw new ServiceUnavailableException("Flexprice key encryption is not configured");
     }
     await this.tenantService.setFlexpriceKey(tenantId, encryptSecret(apiKey, this.encryptionKey));
-    return { queued: await this.syncRepository.backfillTenant(tenantId) };
+    // Rows that failed on the old key (auth errors are permanent) get another try with the new one.
+    const created = await this.syncRepository.backfillTenant(tenantId);
+    return { queued: created + (await this.syncRepository.retryAllFailed(tenantId)) };
   }
 
   async status(tenantId: string): Promise<FlexpriceStatus> {

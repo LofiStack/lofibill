@@ -25,11 +25,6 @@ export const flexpriceStatusSchema = z
   .meta({ id: "FlexpriceStatus" });
 export type FlexpriceStatus = z.infer<typeof flexpriceStatusSchema>;
 
-export const connectFlexpriceResponseSchema = z
-  .object({ queued: z.number().int().meta({ description: "Rows created by the backfill." }) })
-  .meta({ id: "ConnectFlexpriceResult" });
-export type ConnectFlexpriceResponse = z.infer<typeof connectFlexpriceResponseSchema>;
-
 export const syncRecordSchema = z
   .object({
     id: z.uuid(),

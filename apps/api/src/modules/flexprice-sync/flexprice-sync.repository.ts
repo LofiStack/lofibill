@@ -279,6 +279,20 @@ export class FlexpriceSyncRepository {
     return result.numUpdatedRows > 0n;
   }
 
+  /** Moves all of the tenant's failed rows back to pending, due now. Returns how many moved. */
+  async retryAllFailed(
+    tenantId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<number> {
+    const result = await executor
+      .updateTable("flexprice_sync")
+      .set({ status: "pending", attempts: 0, last_error: null, next_attempt_at: now })
+      .where("tenant_id", "=", tenantId)
+      .where("status", "=", "failed")
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows);
+  }
+
   /**
    * Creates a pending row for each of the tenant's features, plans and accounts that has none.
    * Returns how many were created.
