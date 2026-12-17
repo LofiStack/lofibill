@@ -34,6 +34,7 @@ If still unknown: treat 409 as "exists", then look it up (see Lookups) and adopt
 Source: `internal/api/router.go`, `internal/types/customer.go`, `feature.go`, `plan.go`, `filter.go`. UNVERIFIED against a live tenant.
 
 - Customer by external id: `GET /customers/external/{external_id}` (same handler as `GET /customers/lookup/{lookup_key}`). Returns the customer object; 404 if absent. There is no `external_customer_id` path; the field is `external_id`.
+- Customer update by external id (UNVERIFIED, from `internal/api/router.go` and `v1/customer.go`): `PUT /customers?external_customer_id={external_id}` with the update body; `PUT /customers/{id}` takes the Flexprice id instead. The path-based `/customers/external/...` form is GET only.
 - Customer search: `POST /customers/search` with body `{ "external_id": "...", "external_ids": [...], "email": "...", "limit": n }`.
 - Feature by lookup key: `POST /features/search` with `{ "lookup_key": "...", "limit": 1 }`. `lookup_keys` (array), `feature_ids`, `meter_ids`, `name_contains` also exist. `GET /features?lookup_key=` takes the same filter as query params. There is no `GET /features/lookup/{key}`.
 - Plan by lookup key: `GET /plans?lookup_key=...` or `POST /plans/search` with `{ "lookup_key": "..." }` (`PlanFilter.lookup_key`, a string).

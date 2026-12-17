@@ -12,6 +12,8 @@ import {
 } from "./flexprice.errors.js";
 
 const TIMEOUT_MS = 10_000;
+// A hostile or buggy Retry-After must not park the worker for days.
+const MAX_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const idSchema = z.object({ id: z.string() });
 const listSchema = z.object({
@@ -83,9 +85,16 @@ export interface FlexpriceEntitlementBody {
 function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
   const date = Date.parse(header);
-  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+  return Number.isNaN(date)
+    ? undefined
+    : Math.min(Math.max(0, date - Date.now()), MAX_RETRY_AFTER_MS);
+}
+
+/** A 2xx or error body we cannot read or shape. Transient: every sync looks up first, so a retry is safe. */
+function unreadable(status: number) {
+  return new FlexpriceTransientError(`Flexprice returned an unreadable response (${status})`);
 }
 
 @Injectable()
@@ -102,7 +111,8 @@ export class FlexpriceClient {
     apiKey: string,
     method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
-    body?: unknown
+    body?: unknown,
+    { parse = true }: { parse?: boolean } = {}
   ): Promise<T> {
     let response: Response;
     try {
@@ -118,10 +128,24 @@ export class FlexpriceClient {
       throw new FlexpriceTransientError(`Flexprice request failed (${name})`);
     }
 
-    const text = await response.text().catch(() => "");
-    if (response.ok) return (text ? JSON.parse(text) : undefined) as T;
-
     const { status } = response;
+    // The status is known here, so a delete that succeeded never fails on its body.
+    if (response.ok && !parse) return undefined as T;
+
+    let text: string;
+    try {
+      text = await response.text();
+    } catch {
+      throw unreadable(status);
+    }
+    if (response.ok) {
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        throw unreadable(status);
+      }
+    }
+
     const detail = this.errorDetail(text);
     const message = `Flexprice responded ${status}${detail ? `: ${detail}` : ""}`;
     if (status === 429 || status >= 500) {
@@ -149,7 +173,13 @@ export class FlexpriceClient {
     path: string,
     body: unknown
   ): Promise<FlexpriceId> {
-    return idSchema.parse(await this.request(apiKey, method, path, body));
+    return this.parseOrTransient(idSchema, await this.request(apiKey, method, path, body));
+  }
+
+  private parseOrTransient<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw unreadable(200);
+    return parsed.data;
   }
 
   private async findByLookupKey(
@@ -159,8 +189,12 @@ export class FlexpriceClient {
     body: unknown,
     lookupKey: string
   ): Promise<FlexpriceId | undefined> {
-    const { items } = listSchema.parse(await this.request(apiKey, method, path, body));
-    // Never trust that the server filter narrowed the list.
+    const { items } = this.parseOrTransient(
+      listSchema,
+      await this.request(apiKey, method, path, body)
+    );
+    // Never trust that the server filter narrowed the list. Pagination is not handled: only the
+    // first page (default 50, or the limit sent) is searched.
     const hit = items?.find((item) => item.lookup_key === lookupKey);
     return hit ? { id: hit.id } : undefined;
   }
@@ -172,7 +206,7 @@ export class FlexpriceClient {
         "GET",
         `/customers/external/${encodeURIComponent(externalId)}`
       );
-      return idSchema.parse(found);
+      return this.parseOrTransient(idSchema, found);
     } catch (error) {
       if (error instanceof FlexpriceRejectedError && error.status === 404) return undefined;
       throw error;
@@ -198,7 +232,7 @@ export class FlexpriceClient {
       apiKey,
       "POST",
       "/features/search",
-      { lookup_key: lookupKey, limit: 1 },
+      { lookup_key: lookupKey, limit: 100 },
       lookupKey
     );
   }
@@ -235,7 +269,7 @@ export class FlexpriceClient {
 
   /** Terminates the price (sets its end date); Flexprice keeps the row. The body must be JSON. */
   async deletePrice(apiKey: string, id: string): Promise<void> {
-    await this.request(apiKey, "DELETE", `/prices/${encodeURIComponent(id)}`, {});
+    await this.request(apiKey, "DELETE", `/prices/${encodeURIComponent(id)}`, {}, { parse: false });
   }
 
   createEntitlement(apiKey: string, body: FlexpriceEntitlementBody) {
@@ -247,6 +281,8 @@ export class FlexpriceClient {
   }
 
   async deleteEntitlement(apiKey: string, id: string): Promise<void> {
-    await this.request(apiKey, "DELETE", `/entitlements/${encodeURIComponent(id)}`);
+    await this.request(apiKey, "DELETE", `/entitlements/${encodeURIComponent(id)}`, undefined, {
+      parse: false,
+    });
   }
 }

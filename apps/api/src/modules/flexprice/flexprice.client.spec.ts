@@ -161,3 +161,73 @@ describe("FlexpriceClient helpers", () => {
     expect(init.body).toBe("{}");
   });
 });
+
+describe("FlexpriceClient edge cases", () => {
+  it("maps 409 to FlexpriceRejectedError with status 409", async () => {
+    const { client } = setup(() => json({ message: "exists" }, { status: 409 }));
+    await expect(client.request(KEY, "POST", "/x", {})).rejects.toMatchObject({
+      name: "FlexpriceRejectedError",
+      status: 409,
+    });
+  });
+
+  it("maps a TimeoutError rejection to a transient error", async () => {
+    const { client } = setup(() => {
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    await expect(client.request(KEY, "GET", "/x")).rejects.toBeInstanceOf(FlexpriceTransientError);
+  });
+
+  it("reads Retry-After as an HTTP date and clamps it to one hour", async () => {
+    const soon = new Date(Date.now() + 30_000).toUTCString();
+    let { client } = setup(() => json({}, { status: 429, headers: { "retry-after": soon } }));
+    const error = (await client.request(KEY, "GET", "/x").catch((e: unknown) => e)) as {
+      retryAfterMs: number;
+    };
+    expect(error.retryAfterMs).toBeGreaterThan(20_000);
+    expect(error.retryAfterMs).toBeLessThanOrEqual(30_000);
+    ({ client } = setup(() => json({}, { status: 429, headers: { "retry-after": "999999" } })));
+    await expect(client.request(KEY, "GET", "/x")).rejects.toMatchObject({
+      retryAfterMs: 3_600_000,
+    });
+  });
+
+  it("a malformed 2xx body is transient, without the body in the message", async () => {
+    const { client } = setup(() => new Response("<html>secret-body</html>", { status: 200 }));
+    const error = (await client.request(KEY, "GET", "/x").catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(FlexpriceTransientError);
+    expect(error.message).toContain("unreadable");
+    expect(error.message).not.toContain("secret-body");
+  });
+
+  it("a body-read failure is transient", async () => {
+    const broken = new Response("x", { status: 200 });
+    broken.text = () => Promise.reject(new TypeError("terminated"));
+    const { client } = setup(() => broken);
+    await expect(client.request(KEY, "GET", "/x")).rejects.toBeInstanceOf(FlexpriceTransientError);
+  });
+
+  it("a response of the wrong shape is transient from helpers", async () => {
+    const { client } = setup(() => json({ nope: true }));
+    await expect(client.createPlan(KEY, { name: "n" })).rejects.toBeInstanceOf(
+      FlexpriceTransientError
+    );
+    await expect(client.findFeature(KEY, "k")).resolves.toBeUndefined();
+    await expect(client.findCustomer(KEY, "k")).rejects.toBeInstanceOf(FlexpriceTransientError);
+  });
+
+  it("deletes succeed on an empty 204 or non-JSON body", async () => {
+    const { client } = setup(() => new Response(null, { status: 204 }));
+    await expect(client.deletePrice(KEY, "p")).resolves.toBeUndefined();
+    await expect(client.deleteEntitlement(KEY, "e")).resolves.toBeUndefined();
+    const html = setup(() => new Response("<ok>", { status: 200 })).client;
+    await expect(html.deleteEntitlement(KEY, "e")).resolves.toBeUndefined();
+  });
+
+  it("findCustomer rethrows non-404 errors", async () => {
+    const { client } = setup(() => json({ message: "x" }, { status: 400 }));
+    await expect(client.findCustomer(KEY, "c")).rejects.toBeInstanceOf(FlexpriceRejectedError);
+    const auth = setup(() => json({ message: "x" }, { status: 401 })).client;
+    await expect(auth.findCustomer(KEY, "c")).rejects.toBeInstanceOf(FlexpriceAuthError);
+  });
+});
