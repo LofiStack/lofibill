@@ -7,9 +7,11 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 
+import { DatabaseService } from "@/database/database.service.js";
 import type { Database } from "@/database/database.types.js";
 import { isUniqueViolation } from "@/database/errors.js";
 import type { Feature, FeatureStatus } from "@/database/types/feature.table.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import {
@@ -29,22 +31,34 @@ const KEY_CONSTRAINT = "feature_tenant_id_key_key";
 export class FeatureService {
   constructor(
     private readonly featureRepository: FeatureRepository,
-    private readonly tenantService: TenantService
+    private readonly tenantService: TenantService,
+    private readonly flexpriceSync: FlexpriceSyncService,
+    private readonly databaseService: DatabaseService
   ) {}
 
   async create(tenantId: string, input: CreateFeature): Promise<FeatureResponse> {
     // An unknown tenant would otherwise surface as a foreign key violation, a 500.
     await this.tenantService.findOne(tenantId);
     try {
-      const feature = await this.featureRepository.insert({
-        tenant_id: tenantId,
-        key: input.key,
-        name: input.name,
-        description: input.description ?? null,
-        type: input.type,
-        unit: input.unit ?? null,
-        archived_at: null,
+      const { feature, sync } = await this.databaseService.withTransaction(async (trx) => {
+        const feature = await this.featureRepository.insert(
+          {
+            tenant_id: tenantId,
+            key: input.key,
+            name: input.name,
+            description: input.description ?? null,
+            type: input.type,
+            unit: input.unit ?? null,
+            archived_at: null,
+          },
+          trx
+        );
+        return {
+          feature,
+          sync: await this.flexpriceSync.markDirty(tenantId, "feature", feature.id, trx),
+        };
       });
+      await this.flexpriceSync.dispatch(sync);
       return toFeatureResponse(feature);
     } catch (error) {
       if (isUniqueViolation(error, KEY_CONSTRAINT)) {
@@ -79,9 +93,13 @@ export class FeatureService {
     if (current.type === "flag" && changes.unit !== undefined && changes.unit !== null) {
       throw new BadRequestException("A flag can't have a unit");
     }
-    const updated = await this.featureRepository.update(tenantId, id, changes);
-    if (!updated) throw new NotFoundException("Feature not found");
-    return toFeatureResponse(updated);
+    const result = await this.databaseService.withTransaction(async (trx) => {
+      const updated = await this.featureRepository.update(tenantId, id, changes, trx);
+      if (!updated) throw new NotFoundException("Feature not found");
+      return { updated, sync: await this.flexpriceSync.markDirty(tenantId, "feature", id, trx) };
+    });
+    await this.flexpriceSync.dispatch(result.sync);
+    return toFeatureResponse(result.updated);
   }
 
   /** Archived features can't be added to plans; plans that already grant one keep it. Idempotent. */

@@ -25,17 +25,21 @@ export interface FeatureFilter {
 export class FeatureRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  insert(feature: FeatureInsert): Promise<Feature> {
-    return this.databaseService.kysely
-      .insertInto("feature")
-      .values(feature)
-      .returningAll()
-      .executeTakeFirstOrThrow();
+  insert(
+    feature: FeatureInsert,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<Feature> {
+    return executor.insertInto("feature").values(feature).returningAll().executeTakeFirstOrThrow();
   }
 
   /** Returns undefined when the feature doesn't exist in this tenant. */
-  update(tenantId: string, id: string, changes: FeatureUpdate): Promise<Feature | undefined> {
-    return this.databaseService.kysely
+  update(
+    tenantId: string,
+    id: string,
+    changes: FeatureUpdate,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<Feature | undefined> {
+    return executor
       .updateTable("feature")
       .set(changes)
       .where("tenant_id", "=", tenantId)

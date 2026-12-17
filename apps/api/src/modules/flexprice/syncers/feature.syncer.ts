@@ -1,0 +1,48 @@
+import { Injectable } from "@nestjs/common";
+
+import { FeatureService } from "@/modules/feature/feature.service.js";
+
+import type { FlexpriceFeatureBody } from "../flexprice.client.js";
+import type { SyncContext, Syncer, SyncResult } from "../syncer.js";
+
+const TYPES = { flag: "boolean", quota: "metered", capacity: "static" } as const;
+
+/** Pushes a feature to Flexprice. The feature `key` is the lookup key; `type` and `key` never change. */
+@Injectable()
+export class FeatureSyncer implements Syncer {
+  constructor(private readonly featureService: FeatureService) {}
+
+  async sync({ row, apiKey, client }: SyncContext): Promise<SyncResult> {
+    const feature = await this.featureService.findOne(row.tenant_id, row.entity_id);
+    const description = feature.description ?? undefined;
+
+    if (row.flexprice_id) {
+      const { id } = await client.updateFeature(apiKey, row.flexprice_id, {
+        name: feature.name,
+        description,
+      });
+      return { flexpriceId: id, meta: {} };
+    }
+
+    const existing = await client.findFeature(apiKey, feature.key);
+    if (existing) return { flexpriceId: existing.id, meta: {} };
+
+    const body: FlexpriceFeatureBody = {
+      name: feature.name,
+      type: TYPES[feature.type],
+      lookup_key: feature.key,
+      description,
+    };
+    if (feature.type === "quota") {
+      body.meter = {
+        name: feature.name,
+        event_name: feature.key,
+        // ponytail: the usage event must carry its amount in `properties.value`.
+        aggregation: { type: "SUM", field: "value" },
+        reset_usage: "BILLING_PERIOD",
+      };
+    }
+    const { id } = await client.createFeature(apiKey, body);
+    return { flexpriceId: id, meta: {} };
+  }
+}
