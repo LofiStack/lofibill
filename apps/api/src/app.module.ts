@@ -1,5 +1,6 @@
 import { AuthenticationModule } from "@nestjs/authentication";
 import { AuthorizationModule } from "@nestjs/authorization";
+import { BullModule } from "@nestjs/bullmq";
 import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
@@ -12,6 +13,7 @@ import { AppLoggerModule } from "./logger/logger.module.js";
 import { AccountModule } from "./modules/account/account.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { FeatureModule } from "./modules/feature/feature.module.js";
+import { FlexpriceSyncModule } from "./modules/flexprice-sync/flexprice-sync.module.js";
 import { PlanModule } from "./modules/plan/plan.module.js";
 import { TenantModule } from "./modules/tenant/tenant.module.js";
 import { UserModule } from "./modules/user/user.module.js";
@@ -24,6 +26,16 @@ import { RedisModule } from "./redis/redis.module.js";
     AppLoggerModule,
     DatabaseModule,
     RedisModule,
+    // BullMQ builds its own connections (its bundled ioredis) from the URL, apart from RedisService.
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService<Env, true>) => ({
+        connection: {
+          url: configService.get("REDIS_URL", { infer: true }),
+          maxRetriesPerRequest: null,
+        },
+      }),
+    }),
     // Order matters: authentication first (its guard sets the user), then authorization, then the
     // rate limiter (which counts by user), then everything that has routes.
     AuthenticationModule.forRootAsync({
@@ -42,6 +54,7 @@ import { RedisModule } from "./redis/redis.module.js";
     AuthModule,
     AccountModule,
     FeatureModule,
+    FlexpriceSyncModule,
     PlanModule,
     TenantModule,
     UserModule,
