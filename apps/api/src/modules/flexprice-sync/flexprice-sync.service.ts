@@ -44,23 +44,27 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
     this.enabled = configService.get("FLEXPRICE_SYNC_ENABLED", { infer: true });
   }
 
+  /**
+   * Schedules the sweeper, or (sync turned off) stops one registered by an earlier run. Not
+   * awaited: while Redis is down ioredis holds the command (maxRetriesPerRequest is null), and boot
+   * must not wait on it. A failure is logged; the next boot tries again.
+   */
   async onApplicationBootstrap(): Promise<void> {
-    if (this.enabled) {
-      await this.queue.upsertJobScheduler(
-        SWEEP_SCHEDULER,
-        { every: 15_000 },
-        { name: SWEEP_JOB, opts: { removeOnComplete: true, removeOnFail: 100 } }
-      );
-      return;
-    }
-    // Sync was turned off: stop a sweeper registered by an earlier run. Not awaited, so a Redis
-    // outage at boot (commands held in ioredis's offline queue) can't hold up startup.
+    const outcome = this.enabled ? "sweeper_schedule_failed" : "sweeper_removal_failed";
     Promise.resolve()
-      .then(() => this.queue.removeJobScheduler(SWEEP_SCHEDULER))
+      .then(() =>
+        this.enabled
+          ? this.queue.upsertJobScheduler(
+              SWEEP_SCHEDULER,
+              { every: 15_000 },
+              { name: SWEEP_JOB, opts: { removeOnComplete: true, removeOnFail: 100 } }
+            )
+          : this.queue.removeJobScheduler(SWEEP_SCHEDULER)
+      )
       .catch((error: unknown) =>
         this.logger.warn(
-          { outcome: "sweeper_removal_failed", ...describeError(error) },
-          "Could not remove the Flexprice sweeper"
+          { outcome, ...describeError(error) },
+          "Could not schedule or remove the Flexprice sweeper"
         )
       );
   }

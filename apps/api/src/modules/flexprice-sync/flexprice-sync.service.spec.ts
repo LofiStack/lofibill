@@ -1,6 +1,7 @@
 import type { Queue } from "bullmq";
 import type { Kysely } from "kysely";
 
+import { Logger } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 
 import type { Env } from "@/config/env.schema.js";
@@ -140,6 +141,30 @@ describe("FlexpriceSyncService", () => {
       { every: 15_000 },
       { name: "sweep", opts: { removeOnComplete: true, removeOnFail: 100 } }
     );
+  });
+
+  it("boot does not wait for the sweeper schedule while Redis is down", async () => {
+    // ioredis holds commands while Redis is down, so the call neither fails nor resolves.
+    queue.upsertJobScheduler.mockReturnValue(new Promise(() => {}));
+    let booted = false;
+    void Promise.resolve(service.onApplicationBootstrap()).then(() => {
+      booted = true;
+    });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(booted).toBe(true);
+  });
+
+  it("a failing sweeper schedule is logged and does not fail boot", async () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    queue.upsertJobScheduler.mockRejectedValue(new Error("ECONNREFUSED"));
+    await expect(Promise.resolve(service.onApplicationBootstrap())).resolves.toBeUndefined();
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "sweeper_schedule_failed" }),
+        expect.any(String)
+      )
+    );
+    warn.mockRestore();
   });
 
   it("removes the sweeper on bootstrap when disabled", async () => {
