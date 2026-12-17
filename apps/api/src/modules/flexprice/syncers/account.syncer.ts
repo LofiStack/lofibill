@@ -3,7 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { AccountService } from "@/modules/account/account.service.js";
 
 import type { FlexpriceCustomerBody } from "../flexprice.client.js";
-import type { SyncContext, Syncer, SyncResult } from "../syncer.js";
+import { createOrAdopt, type SyncContext, type Syncer, type SyncResult } from "../syncer.js";
 
 /** Pushes an account to Flexprice as a customer. The account id is the customer's `external_id`. */
 @Injectable()
@@ -38,7 +38,10 @@ export class AccountSyncer implements Syncer {
       metadata,
     };
     if (account.country) body.address_country = account.country;
-    const { id } = await client.createCustomer(apiKey, body);
+    const { id } = await createOrAdopt(
+      () => client.createCustomer(apiKey, body),
+      () => client.findCustomer(apiKey, account.id)
+    );
     return { flexpriceId: id, meta: {} };
   }
 }

@@ -17,6 +17,7 @@ import {
   toFlexpriceAmount,
 } from "@/modules/flexprice/mappers/price.js";
 import {
+  createOrAdopt,
   ParentNotSyncedError,
   type SyncContext,
   type Syncer,
@@ -49,7 +50,8 @@ type PlanMeta = {
  * 0. Map the price terms and the entitlements. Unsupported ones fail, and a granted feature not yet
  *    in Flexprice defers (ParentNotSyncedError), before any call.
  * 1. Plan: `row.flexprice_id ?? meta.planId` is updated (name, description); without one, adopt
- *    the plan found by lookup key or create it, then checkpoint `planId`.
+ *    the plan found by lookup key or create it (a 409 on create adopts what a second lookup
+ *    finds), then checkpoint `planId`.
  * 2. Price: when the fingerprint differs, create the new price, then checkpoint it as `priceId`
  *    and move the old `priceId` to `stalePriceIds`. New before old, so a failure in between
  *    leaves two prices (one stale, recorded) rather than none.
@@ -109,11 +111,15 @@ export class PlanSyncer implements Syncer {
       planId =
         (await client.findPlan(apiKey, plan.code))?.id ??
         (
-          await client.createPlan(apiKey, {
-            name: plan.name,
-            lookup_key: plan.code,
-            description: plan.description ?? undefined,
-          })
+          await createOrAdopt(
+            () =>
+              client.createPlan(apiKey, {
+                name: plan.name,
+                lookup_key: plan.code,
+                description: plan.description ?? undefined,
+              }),
+            () => client.findPlan(apiKey, plan.code)
+          )
         ).id;
       await checkpoint({ flexpriceId: planId, meta: { ...meta, planId } });
     }

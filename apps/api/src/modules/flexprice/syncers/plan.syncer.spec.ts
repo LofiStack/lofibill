@@ -124,6 +124,13 @@ describe("PlanSyncer", () => {
     expect(checkpoint).toHaveBeenCalledWith({ flexpriceId: "plan_1", meta: { planId: "plan_1" } });
   });
 
+  it("adopts the plan found after a 409 on create (an earlier create's response was lost)", async () => {
+    client.createPlan.mockRejectedValue(new FlexpriceRejectedError("already exists", 409));
+    client.findPlan.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: "plan_9" });
+    await expect(syncer.sync(ctx())).resolves.toMatchObject({ flexpriceId: "plan_9" });
+    expect(client.createPrice).toHaveBeenCalledWith("k", priceBody("plan_9"));
+  });
+
   it("adopts an existing plan by lookup key", async () => {
     client.findPlan.mockResolvedValue({ id: "plan_existing" });
     await expect(syncer.sync(ctx())).resolves.toMatchObject({ flexpriceId: "plan_existing" });

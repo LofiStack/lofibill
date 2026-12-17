@@ -119,7 +119,9 @@ describe("FlexpriceClient helpers", () => {
   it("findPlan queries by lookup_key and compares client-side", async () => {
     const { client, fetchMock } = setup(() => json({ items: [{ id: "p1", lookup_key: "pro" }] }));
     await expect(client.findPlan(KEY, "pro")).resolves.toEqual({ id: "p1" });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://flex.test/v1/plans?lookup_key=pro");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://flex.test/v1/plans?lookup_key=pro&limit=1000"
+    );
     await expect(client.findPlan(KEY, "free")).resolves.toBeUndefined();
   });
 

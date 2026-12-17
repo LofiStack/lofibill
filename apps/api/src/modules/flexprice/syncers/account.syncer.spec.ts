@@ -4,6 +4,7 @@ import type { FlexpriceSync } from "@/database/types/flexprice-sync.table.js";
 import type { AccountService } from "@/modules/account/account.service.js";
 
 import type { FlexpriceClient } from "../flexprice.client.js";
+import { FlexpriceRejectedError } from "../flexprice.errors.js";
 import type { SyncContext } from "../syncer.js";
 import { AccountSyncer } from "./account.syncer.js";
 
@@ -44,6 +45,19 @@ describe("AccountSyncer", () => {
     client.findCustomer.mockResolvedValue(undefined);
     client.createCustomer.mockResolvedValue({ id: "cust_1" });
     client.updateCustomer.mockResolvedValue({ id: "cust_1" });
+  });
+
+  it("adopts the customer found after a 409 on create (an earlier create's response was lost)", async () => {
+    client.createCustomer.mockRejectedValue(new FlexpriceRejectedError("already exists", 409));
+    client.findCustomer.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: "cust_9" });
+    await expect(syncer.sync(ctx())).resolves.toEqual({ flexpriceId: "cust_9", meta: {} });
+  });
+
+  it("a create rejected for another reason is not turned into a lookup", async () => {
+    const rejected = new FlexpriceRejectedError("bad email", 400);
+    client.createCustomer.mockRejectedValue(rejected);
+    await expect(syncer.sync(ctx())).rejects.toBe(rejected);
+    expect(client.findCustomer).toHaveBeenCalledTimes(1);
   });
 
   it("creates a customer with the account id as external_id", async () => {

@@ -1,6 +1,7 @@
 import type { FlexpriceSync, SyncEntityType } from "@/database/types/flexprice-sync.table.js";
 
-import type { FlexpriceClient } from "./flexprice.client.js";
+import type { FlexpriceClient, FlexpriceId } from "./flexprice.client.js";
+import { FlexpriceRejectedError } from "./flexprice.errors.js";
 
 /** Injection token for the `Partial<Record<SyncEntityType, Syncer>>` map the runner dispatches on. */
 export const SYNCERS = "FLEXPRICE_SYNCERS";
@@ -50,5 +51,24 @@ export class StaleSyncError extends Error {
   constructor() {
     super("The sync row was already synced by another worker");
     this.name = "StaleSyncError";
+  }
+}
+
+/**
+ * Creates, and on a 409 adopts what one more lookup finds: an earlier create landed but its
+ * response was lost, or the record appeared since the caller's own lookup. With nothing found,
+ * the 409 stands.
+ */
+export async function createOrAdopt(
+  create: () => Promise<FlexpriceId>,
+  find: () => Promise<FlexpriceId | undefined>
+): Promise<FlexpriceId> {
+  try {
+    return await create();
+  } catch (error) {
+    if (!(error instanceof FlexpriceRejectedError && error.status === 409)) throw error;
+    const found = await find();
+    if (!found) throw error;
+    return found;
   }
 }

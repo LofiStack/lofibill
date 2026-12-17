@@ -4,6 +4,7 @@ import type { FlexpriceSync } from "@/database/types/flexprice-sync.table.js";
 import type { FeatureService } from "@/modules/feature/feature.service.js";
 
 import type { FlexpriceClient } from "../flexprice.client.js";
+import { FlexpriceRejectedError } from "../flexprice.errors.js";
 import type { SyncContext } from "../syncer.js";
 import { FeatureSyncer } from "./feature.syncer.js";
 
@@ -48,6 +49,19 @@ describe("FeatureSyncer", () => {
     client.findFeature.mockResolvedValue(undefined);
     client.createFeature.mockResolvedValue({ id: "feat_1" });
     client.updateFeature.mockResolvedValue({ id: "feat_1" });
+  });
+
+  it("adopts the feature found after a 409 on create (an earlier create's response was lost)", async () => {
+    client.createFeature.mockRejectedValue(new FlexpriceRejectedError("already exists", 409));
+    client.findFeature.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: "feat_9" });
+    await expect(syncer.sync(ctx())).resolves.toEqual({ flexpriceId: "feat_9", meta: {} });
+    expect(client.findFeature).toHaveBeenCalledTimes(2);
+  });
+
+  it("rethrows the 409 when the lookup after it still finds nothing", async () => {
+    const conflict = new FlexpriceRejectedError("already exists", 409);
+    client.createFeature.mockRejectedValue(conflict);
+    await expect(syncer.sync(ctx())).rejects.toBe(conflict);
   });
 
   it("creates a boolean feature for a flag", async () => {

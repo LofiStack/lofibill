@@ -253,7 +253,9 @@ export class FlexpriceClient {
     return this.findByLookupKey(
       apiKey,
       "GET",
-      `/plans?lookup_key=${encodeURIComponent(lookupKey)}`,
+      // The highest limit Flexprice takes; a filter it ignores still leaves the key in this page
+      // unless the tenant has over 1000 plans.
+      `/plans?lookup_key=${encodeURIComponent(lookupKey)}&limit=1000`,
       undefined,
       lookupKey
     );

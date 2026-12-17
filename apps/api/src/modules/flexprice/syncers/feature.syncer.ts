@@ -3,7 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { FeatureService } from "@/modules/feature/feature.service.js";
 
 import type { FlexpriceFeatureBody } from "../flexprice.client.js";
-import type { SyncContext, Syncer, SyncResult } from "../syncer.js";
+import { createOrAdopt, type SyncContext, type Syncer, type SyncResult } from "../syncer.js";
 
 const TYPES = { flag: "boolean", quota: "metered", capacity: "static" } as const;
 
@@ -43,7 +43,10 @@ export class FeatureSyncer implements Syncer {
         reset_usage: "BILLING_PERIOD",
       };
     }
-    const { id } = await client.createFeature(apiKey, body);
+    const { id } = await createOrAdopt(
+      () => client.createFeature(apiKey, body),
+      () => client.findFeature(apiKey, feature.key)
+    );
     return { flexpriceId: id, meta: {} };
   }
 }
