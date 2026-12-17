@@ -8,6 +8,7 @@ import * as createFeatureTable from "./2026-12-06T000000_create-feature-table.js
 import * as createPlanFeatureTable from "./2026-12-07T000000_create-plan-feature-table.js";
 import * as addTenantSandboxApiKeyHash from "./2026-12-08T000000_add-tenant-sandbox-api-key-hash.js";
 import * as addTenantFlexpriceApiKey from "./2026-12-18T000000_add-tenant-flexprice-api-key.js";
+import * as createFlexpriceSyncTable from "./2026-12-18T000001_create-flexprice-sync-table.js";
 
 /**
  * Registered statically (instead of scanning a folder) so migrations are type-checked, bundled by
@@ -25,6 +26,7 @@ export const migrationProvider: MigrationProvider = {
       "2026-12-07T000000_create-plan-feature-table": createPlanFeatureTable,
       "2026-12-08T000000_add-tenant-sandbox-api-key-hash": addTenantSandboxApiKeyHash,
       "2026-12-18T000000_add-tenant-flexprice-api-key": addTenantFlexpriceApiKey,
+      "2026-12-18T000001_create-flexprice-sync-table": createFlexpriceSyncTable,
     };
   },
 };

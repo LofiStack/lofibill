@@ -1,0 +1,216 @@
+import { randomUUID } from "node:crypto";
+import { type Kysely, sql } from "kysely";
+
+import type { TestingModule } from "@nestjs/testing";
+import { Test } from "@nestjs/testing";
+
+import { AppConfigModule } from "@/config/config.module.js";
+import { DatabaseModule } from "@/database/database.module.js";
+import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
+import { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+
+// Every tenant this suite creates is named with this prefix, so leftovers from a crashed run are cleaned up.
+const PREFIX = "flexprice-sync-e2e-";
+
+describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migrated database)", () => {
+  let moduleRef: TestingModule;
+  let db: Kysely<Database>;
+  let repository: FlexpriceSyncRepository;
+
+  const cleanUp = async () => {
+    const tenants = db.selectFrom("tenant").select("id").where("name", "like", `${PREFIX}%`);
+    await db.deleteFrom("flexprice_sync").where("tenant_id", "in", tenants).execute();
+    await db.deleteFrom("account").where("tenant_id", "in", tenants).execute();
+    await db.deleteFrom("plan").where("tenant_id", "in", tenants).execute();
+    await db.deleteFrom("feature").where("tenant_id", "in", tenants).execute();
+    await db.deleteFrom("tenant").where("name", "like", `${PREFIX}%`).execute();
+  };
+
+  const createTenant = async (flexpriceKey: string | null = "ciphertext") =>
+    (
+      await db
+        .insertInto("tenant")
+        .values({
+          name: `${PREFIX}${randomUUID()}`,
+          api_key_hash: randomUUID(),
+          flexprice_api_key_encrypted: flexpriceKey,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+  const createFeature = async (tenantId: string) =>
+    (
+      await db
+        .insertInto("feature")
+        .values({ tenant_id: tenantId, key: "sso", name: "SSO", type: "flag" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+  beforeAll(async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [AppConfigModule, DatabaseModule],
+      providers: [FlexpriceSyncRepository],
+    }).compile();
+    db = moduleRef.get(DatabaseService).kysely;
+    repository = moduleRef.get(FlexpriceSyncRepository);
+    await cleanUp();
+  });
+
+  afterAll(async () => {
+    await cleanUp();
+    await moduleRef.close();
+  });
+
+  it("markDirty bumps version and resets status on a second call", async () => {
+    const tenantId = await createTenant();
+    const featureId = await createFeature(tenantId);
+
+    const first = await repository.markDirty(tenantId, "feature", featureId);
+    expect(first).toMatchObject({ status: "pending", version: 1, synced_version: 0, attempts: 0 });
+
+    await repository.failPermanently(first.id, "boom");
+    const second = await repository.markDirty(tenantId, "feature", featureId);
+
+    expect(second).toMatchObject({
+      id: first.id,
+      status: "pending",
+      version: 2,
+      attempts: 0,
+      last_error: null,
+    });
+  });
+
+  it("claim returns the row once and then nothing until the lease expires", async () => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+
+    const claimed = await repository.claim(row.id, 60);
+    expect(claimed).toMatchObject({ id: row.id, version: 1 });
+    expect(claimed?.locked_until).toBeInstanceOf(Date);
+    expect(await repository.claim(row.id, 60)).toBeUndefined();
+
+    // Expire the lease by moving it into the past, instead of waiting for it.
+    await db
+      .updateTable("flexprice_sync")
+      .set({ locked_until: sql<Date>`now() - interval '1 second'` })
+      .where("id", "=", row.id)
+      .execute();
+    expect(await repository.claim(row.id, 60)).toMatchObject({ id: row.id });
+  });
+
+  it("claim returns nothing when synced_version equals version", async () => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+    await repository.claim(row.id, 60);
+    await repository.complete(row.id, 1, { flexpriceId: "fp_1", meta: {} });
+
+    expect(await repository.findByEntity("feature", row.entity_id)).toMatchObject({
+      status: "synced",
+      synced_version: 1,
+      flexprice_id: "fp_1",
+      locked_until: null,
+    });
+    expect(await repository.claim(row.id, 60)).toBeUndefined();
+  });
+
+  it("complete leaves the row pending when version moved on during the sync", async () => {
+    const tenantId = await createTenant();
+    const featureId = await createFeature(tenantId);
+    const row = await repository.markDirty(tenantId, "feature", featureId);
+    await repository.claim(row.id, 60);
+    await repository.markDirty(tenantId, "feature", featureId); // edited while syncing
+
+    await repository.complete(row.id, 1, { flexpriceId: "fp_1", meta: { price_id: "price_1" } });
+
+    const after = await repository.findByEntity("feature", featureId);
+    expect(after).toMatchObject({
+      status: "pending",
+      version: 2,
+      synced_version: 1,
+      flexprice_id: "fp_1",
+      meta: { price_id: "price_1" },
+      locked_until: null,
+    });
+    expect(after?.synced_at).toBeInstanceOf(Date);
+    // Claimable again for the newer version.
+    expect(await repository.claim(row.id, 60)).toMatchObject({ version: 2 });
+  });
+
+  it("listDue skips tenants without a Flexprice key", async () => {
+    const withKey = await createTenant();
+    const withoutKey = await createTenant(null);
+    const due = await repository.markDirty(withKey, "feature", await createFeature(withKey));
+    const locked = await repository.markDirty(withKey, "plan", randomUUID());
+    await repository.claim(locked.id, 60);
+    const later = await repository.markDirty(withKey, "account", randomUUID());
+    await repository.deferWithoutAttempt(later.id, new Date("2999-01-01T00:00:00Z"));
+    const keyless = await repository.markDirty(
+      withoutKey,
+      "feature",
+      await createFeature(withoutKey)
+    );
+
+    const ids = (await repository.listDue(1000)).map((row) => row.id);
+
+    expect(ids).toContain(due.id);
+    expect(ids).not.toContain(locked.id);
+    expect(ids).not.toContain(later.id);
+    expect(ids).not.toContain(keyless.id);
+  });
+
+  it("retry only moves failed rows", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+
+    expect(await repository.retry(tenantId, row.id)).toBe(false);
+
+    await repository.retryLater(row.id, "503", new Date("2999-01-01T00:00:00Z"));
+    await repository.failPermanently(row.id, "gave up");
+    expect(await repository.retry(otherTenantId, row.id)).toBe(false);
+    expect(await repository.retry(tenantId, row.id)).toBe(true);
+
+    expect(await repository.findByEntity("feature", row.entity_id)).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+    });
+    expect(await repository.countByStatus(tenantId)).toEqual({ pending: 1, synced: 0, failed: 0 });
+  });
+
+  it("backfillTenant is idempotent and scoped to one tenant", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    await createFeature(tenantId);
+    await createFeature(otherTenantId);
+    await db
+      .insertInto("plan")
+      .values({
+        tenant_id: tenantId,
+        code: "pro",
+        name: "Pro",
+        currency: "USD",
+        amount: 2900,
+        billing_interval: "month",
+      })
+      .execute();
+    await db
+      .insertInto("account")
+      .values({ tenant_id: tenantId, name: "Acme", email: "billing@acme.test", currency: "USD" })
+      .execute();
+
+    expect(await repository.backfillTenant(tenantId)).toBe(3);
+    expect(await repository.backfillTenant(tenantId)).toBe(0);
+
+    const rows = await repository.listByTenant(tenantId, { limit: 10 });
+    expect(rows.map((row) => row.entity_type).sort()).toEqual(["account", "feature", "plan"]);
+    expect(await repository.listByTenant(otherTenantId, { limit: 10 })).toEqual([]);
+    expect(await repository.listByTenant(tenantId, { status: "synced", limit: 10 })).toEqual([]);
+    expect(
+      await repository.listByTenant(tenantId, { afterId: rows[0].id, limit: 10 })
+    ).toHaveLength(2);
+  });
+});

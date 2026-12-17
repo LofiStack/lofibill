@@ -1,0 +1,255 @@
+import { type Kysely, sql } from "kysely";
+
+import { Injectable } from "@nestjs/common";
+
+import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
+import {
+  type FlexpriceSync,
+  SYNC_STATUSES,
+  type SyncEntityType,
+  type SyncStatus,
+} from "@/database/types/flexprice-sync.table.js";
+
+const now = sql<Date>`now()`;
+
+/**
+ * The `flexprice_sync` outbox. Staff-facing reads and writes are scoped by `tenant_id`. The worker's
+ * methods (`claim`, `complete`, `retryLater`, `deferWithoutAttempt`, `failPermanently`) address a
+ * row by its own id, and `findByEntity` and `listDue` work across tenants, because the worker
+ * serves every tenant and only gets ids from rows it already read.
+ */
+@Injectable()
+export class FlexpriceSyncRepository {
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  /** Records that the entity changed: creates its row, or bumps the version and makes it due now. */
+  markDirty(
+    tenantId: string,
+    type: SyncEntityType,
+    entityId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync> {
+    return executor
+      .insertInto("flexprice_sync")
+      .values({ tenant_id: tenantId, entity_type: type, entity_id: entityId })
+      .onConflict((conflict) =>
+        conflict.columns(["entity_type", "entity_id"]).doUpdateSet((eb) => ({
+          version: eb("flexprice_sync.version", "+", 1),
+          status: "pending",
+          attempts: 0,
+          last_error: null,
+          next_attempt_at: now,
+        }))
+      )
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  /**
+   * Takes a lease on a pending row that has unsynced changes and is not leased by another worker.
+   * One `UPDATE ... RETURNING`, so two workers can never both get the row.
+   */
+  claim(
+    id: string,
+    leaseSeconds: number,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync | undefined> {
+    return executor
+      .updateTable("flexprice_sync")
+      .set({ locked_until: sql<Date>`now() + make_interval(secs => ${leaseSeconds})` })
+      .where("id", "=", id)
+      .where("status", "=", "pending")
+      .whereRef("synced_version", "<", "version")
+      .where((eb) => eb.or([eb("locked_until", "is", null), eb("locked_until", "<=", now)]))
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  /**
+   * Records a successful push of `claimedVersion`. If the entity changed meanwhile, the row stays
+   * pending and due now, so the newer version is pushed next.
+   */
+  async complete(
+    id: string,
+    claimedVersion: number,
+    result: { flexpriceId: string; meta: Record<string, unknown> },
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set({
+        flexprice_id: result.flexpriceId,
+        meta: result.meta, // pg sends a plain object as JSON
+        synced_version: claimedVersion,
+        synced_at: now,
+        status: sql<SyncStatus>`case when version = ${claimedVersion} then 'synced' else 'pending' end`,
+        next_attempt_at: now,
+        locked_until: null,
+        last_error: null,
+      })
+      .where("id", "=", id)
+      .execute();
+  }
+
+  async retryLater(
+    id: string,
+    error: string,
+    nextAttemptAt: Date,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set((eb) => ({
+        attempts: eb("attempts", "+", 1),
+        last_error: error,
+        next_attempt_at: nextAttemptAt,
+        locked_until: null,
+      }))
+      .where("id", "=", id)
+      .execute();
+  }
+
+  /** Puts the row off without counting an attempt (the tenant has no key yet, say). */
+  async deferWithoutAttempt(
+    id: string,
+    nextAttemptAt: Date,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set({ next_attempt_at: nextAttemptAt, locked_until: null })
+      .where("id", "=", id)
+      .execute();
+  }
+
+  /** Stops retrying until staff call `retry` or the entity changes again. */
+  async failPermanently(
+    id: string,
+    error: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set((eb) => ({
+        status: "failed",
+        attempts: eb("attempts", "+", 1),
+        last_error: error,
+        locked_until: null,
+      }))
+      .where("id", "=", id)
+      .execute();
+  }
+
+  /** Pending rows that are due and free, for tenants that have a Flexprice key, oldest first. */
+  listDue(
+    limit: number,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync[]> {
+    return executor
+      .selectFrom("flexprice_sync")
+      .innerJoin("tenant", "tenant.id", "flexprice_sync.tenant_id")
+      .selectAll("flexprice_sync")
+      .where("flexprice_sync.status", "=", "pending")
+      .where("flexprice_sync.next_attempt_at", "<=", now)
+      .where((eb) =>
+        eb.or([
+          eb("flexprice_sync.locked_until", "is", null),
+          eb("flexprice_sync.locked_until", "<=", now),
+        ])
+      )
+      .where("tenant.flexprice_api_key_encrypted", "is not", null)
+      .orderBy("flexprice_sync.next_attempt_at")
+      .limit(limit)
+      .execute();
+  }
+
+  findByEntity(
+    type: SyncEntityType,
+    entityId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync | undefined> {
+    return executor
+      .selectFrom("flexprice_sync")
+      .selectAll()
+      .where("entity_type", "=", type)
+      .where("entity_id", "=", entityId)
+      .executeTakeFirst();
+  }
+
+  /** Ordered by id (UUIDv7, so by creation time). `afterId` is the cursor. */
+  listByTenant(
+    tenantId: string,
+    opts: { status?: SyncStatus; afterId?: string; limit: number },
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync[]> {
+    let query = executor.selectFrom("flexprice_sync").selectAll().where("tenant_id", "=", tenantId);
+    if (opts.status) query = query.where("status", "=", opts.status);
+    if (opts.afterId) query = query.where("id", ">", opts.afterId);
+    return query.orderBy("id").limit(opts.limit).execute();
+  }
+
+  async countByStatus(
+    tenantId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<Record<SyncStatus, number>> {
+    const rows = await executor
+      .selectFrom("flexprice_sync")
+      .select((eb) => ["status", eb.fn.countAll<number>().as("count")])
+      .where("tenant_id", "=", tenantId)
+      .groupBy("status")
+      .execute();
+    const counts = Object.fromEntries(SYNC_STATUSES.map((status) => [status, 0])) as Record<
+      SyncStatus,
+      number
+    >;
+    for (const row of rows) counts[row.status] = row.count;
+    return counts;
+  }
+
+  /** Moves a failed row back to pending, due now. Returns false for any other row. */
+  async retry(
+    tenantId: string,
+    id: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<boolean> {
+    const result = await executor
+      .updateTable("flexprice_sync")
+      .set({ status: "pending", attempts: 0, last_error: null, next_attempt_at: now })
+      .where("tenant_id", "=", tenantId)
+      .where("id", "=", id)
+      .where("status", "=", "failed")
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
+  }
+
+  /**
+   * Creates a pending row for each of the tenant's features, plans and accounts that has none.
+   * Returns how many were created.
+   *
+   * This reads the feature, plan and account tables directly, which other modules own: one
+   * `INSERT ... SELECT` per table instead of calling their repositories, which would make those
+   * modules and this one depend on each other.
+   */
+  async backfillTenant(
+    tenantId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<number> {
+    let inserted = 0;
+    for (const table of ["feature", "plan", "account"] as const) {
+      const result = await executor
+        .insertInto("flexprice_sync")
+        .columns(["tenant_id", "entity_type", "entity_id"])
+        .expression((eb) =>
+          eb
+            .selectFrom(table)
+            .select(["tenant_id", sql.lit(table).as("entity_type"), "id"])
+            .where("tenant_id", "=", tenantId)
+        )
+        .onConflict((conflict) => conflict.columns(["entity_type", "entity_id"]).doNothing())
+        .executeTakeFirst();
+      inserted += Number(result.numInsertedOrUpdatedRows ?? 0n);
+    }
+    return inserted;
+  }
+}
