@@ -1,3 +1,4 @@
+import { RESET_PERIODS, type ResetPeriod } from "@/database/types/plan-feature.table.js";
 import type { FlexpriceEntitlementBody } from "@/modules/flexprice/flexprice.client.js";
 import { UnsupportedMappingError } from "@/modules/flexprice/syncer.js";
 
@@ -43,28 +44,10 @@ describe("toFlexpriceEntitlement", () => {
       metered({ usage_limit: null }),
     ],
     [
-      "a daily quota",
-      "quota",
-      { ...quota, reset_period: "day" },
-      metered({ usage_reset_period: "DAILY" }),
-    ],
-    [
-      "a weekly quota",
-      "quota",
-      { ...quota, reset_period: "week" },
-      metered({ usage_reset_period: "WEEKLY" }),
-    ],
-    [
-      "a yearly quota",
-      "quota",
-      { ...quota, reset_period: "year" },
-      metered({ usage_reset_period: "ANNUAL" }),
-    ],
-    [
       "a billing cycle quota (the plan's period)",
       "quota",
       { ...quota, reset_period: "billing_cycle" },
-      metered({ usage_reset_period: "QUARTERLY" }),
+      metered(),
     ],
     [
       "a capacity",
@@ -73,7 +56,7 @@ describe("toFlexpriceEntitlement", () => {
       { feature_type: "static", is_enabled: true, static_value: "5" },
     ],
   ] as const)("maps %s", (_name, type, terms, body) => {
-    expect(toFlexpriceEntitlement(type, terms, "QUARTERLY")).toEqual(body);
+    expect(toFlexpriceEntitlement(type, terms, "MONTHLY")).toEqual(body);
   });
 
   it.each([
@@ -87,12 +70,6 @@ describe("toFlexpriceEntitlement", () => {
   });
 
   it.each([
-    [
-      "a quota that never resets",
-      "quota",
-      { ...quota, reset_period: "none" },
-      "unsupported reset period: none",
-    ],
     // Flexprice's static_value is a required, non-empty string with no unlimited form.
     [
       "an unlimited capacity",
@@ -104,6 +81,28 @@ describe("toFlexpriceEntitlement", () => {
     expect(() => toFlexpriceEntitlement(type, terms, "MONTHLY")).toThrow(
       new UnsupportedMappingError(message)
     );
+  });
+});
+
+// Flexprice's derived grants reset once per billing period whatever usage_reset_period says, so a
+// quota is supported only when its reset matches the plan's billing period.
+describe("quota reset period against the plan's billing period", () => {
+  const MATCHES = { day: "DAILY", week: "WEEKLY", month: "MONTHLY", year: "ANNUAL" } as const;
+  const PLAN_PERIODS = ["DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUAL"];
+  const cases = RESET_PERIODS.flatMap((reset) => PLAN_PERIODS.map((period) => [reset, period]));
+
+  it.each(cases)("%s on a %s plan", (reset, period) => {
+    const map = () =>
+      toFlexpriceEntitlement("quota", { ...quota, reset_period: reset as ResetPeriod }, period);
+    const supported =
+      reset === "billing_cycle" || MATCHES[reset as keyof typeof MATCHES] === period;
+    if (supported) {
+      expect(map()).toEqual(metered({ usage_reset_period: period }));
+    } else {
+      expect(map).toThrow(
+        new UnsupportedMappingError(`unsupported reset period: ${reset} on a ${period} plan`)
+      );
+    }
   });
 });
 

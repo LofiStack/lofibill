@@ -153,6 +153,13 @@ Source: `internal/api/dto/entitlement.go`, `internal/types/entitlement.go`, `int
 
 If still unknown: read the created entitlement's response and compare to what was sent; if `usage_limit: null` does not mean unlimited, use `grant_unlimited: true`.
 
+What lofibill does (Task 11), from the source, UNVERIFIED live:
+
+- Reset periods: a new metered entitlement on an eligible meter is turned into a grant with `grant_duration_unit=subscription_period` (`deriveGrantConfig`, `internal/ee/service/entitlement.go:1052-1071`). The grant code never reads `usage_reset_period` (only the legacy paths in `billing.go` do). So the grant resets once per billing period whatever the enum says. A quota is synced only when its `reset_period` matches the plan's billing period (`billing_cycle` always; `day`/`week`/`month`/`year` only on a daily/weekly/monthly/annual plan). Anything else fails permanently with `unsupported reset period: <value> on a <period> plan`. Revisit by sending an explicit `grant_duration_unit`/`grant_duration_value`.
+- Quota change = delete + recreate. The update ignores a null `usage_limit` and leaves a derived grant's quota unchanged, so the syncer can't change a quota's limit or switch it to or from unlimited with an update. When a quota changes, it deletes the entitlement and then creates it again. The entitlement id changes, and for a moment the plan doesn't grant the feature. Subscription entitlements created from the old one may still point at the old id. Revisit once subscriptions sync. A changed capacity (static) is updated in place.
+- A capacity's soft enforcement is lost: `static` has no soft limit, so switching a capacity between soft and hard sends nothing. An unlimited capacity fails with `unsupported unlimited capacity`, because `static_value` must be non-empty.
+- A repeated `DELETE /entitlements/{id}` soft-archives again and answers 2xx. A 404 means it never existed, which the syncer counts as done.
+
 ## Rate limits
 
 Source: `internal/errors/errors.go` (`ErrTooManyRequests` maps to 429 `too_many_requests`); `internal/httpclient/logging.go` reads `Retry-After` on responses from other providers. A search of the source found **no inbound rate limiter** and no code that sets a `Retry-After` header. UNVERIFIED against a live tenant; the hosted service may sit behind a gateway that limits.
