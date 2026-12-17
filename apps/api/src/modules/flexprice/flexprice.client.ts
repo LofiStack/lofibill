@@ -32,6 +32,7 @@ export interface FlexpriceCustomerBody {
   external_id?: string;
   name?: string;
   email?: string;
+  address_country?: string;
   metadata?: Record<string, string>;
 }
 export interface FlexpriceFeatureBody {

@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 
 import { DatabaseService } from "@/database/database.service.js";
 import { isUniqueViolation } from "@/database/errors.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import {
@@ -16,18 +17,28 @@ import { AccountRepository } from "./account.repository.js";
 
 const EMAIL_CONSTRAINT = "account_tenant_id_email_key";
 
+const SYNCED_FIELDS = ["name", "email", "country", "time_zone"] as const;
+
 @Injectable()
 export class AccountService {
   constructor(
     private readonly accountRepository: AccountRepository,
     private readonly tenantService: TenantService,
+    private readonly flexpriceSync: FlexpriceSyncService,
     private readonly databaseService: DatabaseService
   ) {}
 
   async create(tenantId: string, input: CreateAccount): Promise<AccountResponse> {
     await this.tenantService.findOne(tenantId);
     try {
-      const account = await this.accountRepository.insert({ ...input, tenant_id: tenantId });
+      const { account, sync } = await this.databaseService.withTransaction(async (trx) => {
+        const account = await this.accountRepository.insert({ ...input, tenant_id: tenantId }, trx);
+        return {
+          account,
+          sync: await this.flexpriceSync.markDirty(tenantId, "account", account.id, trx),
+        };
+      });
+      await this.flexpriceSync.dispatch(sync);
       return toAccountResponse(account);
     } catch (error) {
       throw this.toHttpError(error);
@@ -56,21 +67,27 @@ export class AccountService {
 
   async update(tenantId: string, id: string, changes: UpdateAccount): Promise<AccountResponse> {
     try {
-      const account = await this.databaseService.withTransaction(async (trx) => {
+      const result = await this.databaseService.withTransaction(async (trx) => {
         const current = await this.accountRepository.findByIdForUpdate(tenantId, id, trx);
         if (!current) throw new NotFoundException("Account not found");
         if (current.closed_at) throw new ConflictException("The account is closed");
         const updated = await this.accountRepository.update(tenantId, id, changes, trx);
         if (!updated) throw new NotFoundException("Account not found");
-        return updated;
+        // Only these reach Flexprice; the currency can't change.
+        const synced = SYNCED_FIELDS.some((field) => changes[field] !== undefined);
+        const sync = synced
+          ? await this.flexpriceSync.markDirty(tenantId, "account", id, trx)
+          : null;
+        return { updated, sync };
       });
-      return toAccountResponse(account);
+      if (result.sync) await this.flexpriceSync.dispatch(result.sync);
+      return toAccountResponse(result.updated);
     } catch (error) {
       throw this.toHttpError(error);
     }
   }
 
-  /** Marks the account closed. Closing an already closed account is a no-op. */
+  /** Marks the account closed (not synced to Flexprice). Closing an already closed account is a no-op. */
   async close(tenantId: string, id: string): Promise<void> {
     await this.databaseService.withTransaction(async (trx) => {
       const current = await this.accountRepository.findByIdForUpdate(tenantId, id, trx);
