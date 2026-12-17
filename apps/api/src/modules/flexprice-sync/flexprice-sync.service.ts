@@ -15,6 +15,7 @@ import { FlexpriceSyncRepository } from "./flexprice-sync.repository.js";
 export const FLEXPRICE_QUEUE = "flexprice-sync";
 export const SYNC_JOB = "sync";
 export const SWEEP_JOB = "sweep";
+const SWEEP_SCHEDULER = "flexprice-sweep";
 /** Longest `dispatch` waits for Redis before leaving the row to the sweeper. */
 export const DISPATCH_TIMEOUT_MS = 2000;
 
@@ -44,8 +45,24 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    if (!this.enabled) return;
-    await this.queue.upsertJobScheduler("flexprice-sweep", { every: 15_000 }, { name: SWEEP_JOB });
+    if (this.enabled) {
+      await this.queue.upsertJobScheduler(
+        SWEEP_SCHEDULER,
+        { every: 15_000 },
+        { name: SWEEP_JOB, opts: { removeOnComplete: true, removeOnFail: 100 } }
+      );
+      return;
+    }
+    // Sync was turned off: stop a sweeper registered by an earlier run. Not awaited, so a Redis
+    // outage at boot (commands held in ioredis's offline queue) can't hold up startup.
+    Promise.resolve()
+      .then(() => this.queue.removeJobScheduler(SWEEP_SCHEDULER))
+      .catch((error: unknown) =>
+        this.logger.warn(
+          { outcome: "sweeper_removal_failed", ...describeError(error) },
+          "Could not remove the Flexprice sweeper"
+        )
+      );
   }
 
   /** Always writes the row, even with sync disabled, so turning sync on later finds every change. */
@@ -65,35 +82,33 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
     // While Redis is down, ioredis holds the command in its offline queue (maxRetriesPerRequest is
     // null), so `add` neither fails nor resolves. Stop waiting after DISPATCH_TIMEOUT_MS so a
     // request never hangs. If the held `add` lands later, or the sweeper re-dispatches, the jobId
-    // (one per syncId:version) makes BullMQ keep a single job.
+    // (one per syncId and version) makes BullMQ ignore the second add.
     let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), DISPATCH_TIMEOUT_MS);
+    const timeout = new Promise<{ outcome: "enqueue_timeout" }>((resolve) => {
+      timer = setTimeout(() => resolve({ outcome: "enqueue_timeout" }), DISPATCH_TIMEOUT_MS);
     });
     // Wrapped so a synchronous throw from `add` is caught too: dispatch must never throw.
     const add = Promise.resolve()
       .then(() =>
         this.queue.add(SYNC_JOB, data, {
-          jobId: `${row.id}:${row.version}`,
+          // BullMQ rejects a custom id with ":" in it, hence "-v".
+          jobId: `${row.id}-v${row.version}`,
           attempts: 1, // retry timing lives in Postgres (next_attempt_at), not in BullMQ
           removeOnComplete: true,
-          removeOnFail: 1000,
+          // A kept failed job would make BullMQ ignore a later add of the same id, so the sweeper
+          // could never re-dispatch that version. The failure is recorded on the row instead.
+          removeOnFail: true,
         })
       )
       .then(
-        () => "added" as const,
-        (error: unknown) => (error instanceof Error ? error.name : "unknown")
+        () => undefined,
+        (error: unknown) => ({ outcome: "enqueue_failed", ...describeError(error) })
       );
     try {
-      const outcome = await Promise.race([add, timeout]);
-      if (outcome === "added") return;
+      const failure = await Promise.race([add, timeout]);
+      if (!failure) return;
       this.logger.warn(
-        {
-          syncId: row.id,
-          version: row.version,
-          outcome: outcome === "timeout" ? "enqueue_timeout" : "enqueue_failed",
-          reason: outcome,
-        },
+        { syncId: row.id, version: row.version, ...failure },
         "Flexprice sync job not enqueued; the sweeper will retry"
       );
     } finally {
@@ -107,4 +122,11 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
     for (const row of rows) await this.dispatch(row);
     return rows.length;
   }
+}
+
+/** Redis and BullMQ errors carry no payloads; the message is cut short anyway. */
+function describeError(error: unknown): { reason: string; message: string } {
+  return error instanceof Error
+    ? { reason: error.name, message: error.message.slice(0, 200) }
+    : { reason: "unknown", message: String(error).slice(0, 200) };
 }

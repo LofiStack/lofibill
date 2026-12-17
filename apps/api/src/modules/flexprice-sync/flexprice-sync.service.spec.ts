@@ -19,7 +19,7 @@ const row = (overrides: Partial<FlexpriceSync> = {}): FlexpriceSync =>
 
 describe("FlexpriceSyncService", () => {
   const repository = { markDirty: vi.fn(), listDue: vi.fn() };
-  const queue = { add: vi.fn(), upsertJobScheduler: vi.fn() };
+  const queue = { add: vi.fn(), upsertJobScheduler: vi.fn(), removeJobScheduler: vi.fn() };
   const build = (enabled: boolean) =>
     new FlexpriceSyncService(
       repository as unknown as FlexpriceSyncRepository,
@@ -39,12 +39,12 @@ describe("FlexpriceSyncService", () => {
     expect(repository.markDirty).toHaveBeenCalledWith(TENANT, "feature", ENTITY_ID, trx);
   });
 
-  it("dispatch adds a job with jobId syncId:version", async () => {
+  it("dispatch adds a job with jobId syncId-vversion", async () => {
     await service.dispatch({ id: SYNC_ID, version: 3 });
     expect(queue.add).toHaveBeenCalledWith(
       "sync",
       { syncId: SYNC_ID, version: 3 },
-      { jobId: `${SYNC_ID}:3`, attempts: 1, removeOnComplete: true, removeOnFail: 1000 }
+      { jobId: `${SYNC_ID}-v3`, attempts: 1, removeOnComplete: true, removeOnFail: true }
     );
   });
 
@@ -82,7 +82,7 @@ describe("FlexpriceSyncService", () => {
       expect(queue.add).toHaveBeenCalledWith(
         "sync",
         { syncId: SYNC_ID, version: 3 },
-        expect.objectContaining({ jobId: `${SYNC_ID}:3` })
+        expect.objectContaining({ jobId: `${SYNC_ID}-v3` })
       );
     });
 
@@ -107,7 +107,7 @@ describe("FlexpriceSyncService", () => {
     expect(queue.add).toHaveBeenCalledWith(
       "sync",
       { syncId: second, version: 1 },
-      expect.objectContaining({ jobId: `${second}:1` })
+      expect.objectContaining({ jobId: `${second}-v1` })
     );
   });
 
@@ -131,13 +131,29 @@ describe("FlexpriceSyncService", () => {
   });
 
   it("registers the sweeper on bootstrap only when enabled", async () => {
+    queue.removeJobScheduler.mockResolvedValue(true);
     await build(false).onApplicationBootstrap();
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
     await service.onApplicationBootstrap();
     expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
       "flexprice-sweep",
       { every: 15_000 },
-      { name: "sweep" }
+      { name: "sweep", opts: { removeOnComplete: true, removeOnFail: 100 } }
     );
+  });
+
+  it("removes the sweeper on bootstrap when disabled", async () => {
+    queue.removeJobScheduler.mockResolvedValue(true);
+    await build(false).onApplicationBootstrap();
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("flexprice-sweep");
+  });
+
+  it("a failing sweeper removal does not fail boot", async () => {
+    queue.removeJobScheduler.mockRejectedValue(new Error("ECONNREFUSED"));
+    await expect(build(false).onApplicationBootstrap()).resolves.toBeUndefined();
+    queue.removeJobScheduler.mockImplementation(() => {
+      throw new Error("sync throw");
+    });
+    await expect(build(false).onApplicationBootstrap()).resolves.toBeUndefined();
   });
 });
