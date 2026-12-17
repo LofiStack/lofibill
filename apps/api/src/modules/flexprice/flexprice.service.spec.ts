@@ -44,6 +44,7 @@ describe("FlexpriceService", () => {
   const repository = {
     backfillTenant: vi.fn(),
     retryAllFailed: vi.fn(),
+    makePendingDue: vi.fn(),
     retry: vi.fn(),
     findById: vi.fn(),
     listByTenant: vi.fn(),
@@ -78,6 +79,13 @@ describe("FlexpriceService", () => {
     repository.retryAllFailed.mockResolvedValue(3);
     await expect(build(KEY_B64).connect(TENANT, PLAIN)).resolves.toEqual({ queued: 5 });
     expect(repository.retryAllFailed).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("connect makes the tenant's pending rows due now, so rows put off for want of a key go next", async () => {
+    repository.backfillTenant.mockResolvedValue(0);
+    repository.retryAllFailed.mockResolvedValue(0);
+    await build(KEY_B64).connect(TENANT, PLAIN);
+    expect(repository.makePendingDue).toHaveBeenCalledWith(TENANT);
   });
 
   it("an unknown tenant is a 404 even when no encryption key is configured", async () => {

@@ -331,6 +331,39 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     expect(await repository.retryAllFailed(tenantId)).toBe(0);
   });
 
+  it("makePendingDue makes only this tenant's pending rows due now", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    const later = new Date(Date.now() + 60 * 60_000);
+    const putOff = async (tenant: string) => {
+      const row = await repository.markDirty(tenant, "feature", randomUUID());
+      await repository.deferWithoutAttempt(row.id, later);
+      return row;
+    };
+    const mine = await putOff(tenantId);
+    const other = await putOff(otherTenantId);
+    const failed = await repository.markDirty(tenantId, "plan", randomUUID());
+    await repository.failPermanently(failed.id, 1, "401");
+    await db
+      .updateTable("flexprice_sync")
+      .set({ next_attempt_at: later })
+      .where("id", "=", failed.id)
+      .execute();
+
+    await repository.makePendingDue(tenantId);
+    const dueAt = async (id: string) =>
+      (
+        await db
+          .selectFrom("flexprice_sync")
+          .select("next_attempt_at")
+          .where("id", "=", id)
+          .executeTakeFirstOrThrow()
+      ).next_attempt_at.getTime();
+    expect(await dueAt(mine.id)).toBeLessThanOrEqual(Date.now());
+    expect(await dueAt(other.id)).toBe(later.getTime());
+    expect(await dueAt(failed.id)).toBe(later.getTime());
+  });
+
   it("backfillTenant is idempotent and scoped to one tenant", async () => {
     const tenantId = await createTenant();
     const otherTenantId = await createTenant();

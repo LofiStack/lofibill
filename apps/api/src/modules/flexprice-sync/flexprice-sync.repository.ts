@@ -294,6 +294,22 @@ export class FlexpriceSyncRepository {
   }
 
   /**
+   * Makes the tenant's pending rows due now, so the next sweep dispatches them: the ones put off
+   * while it had no key, and any in backoff.
+   */
+  async makePendingDue(
+    tenantId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set({ next_attempt_at: now })
+      .where("tenant_id", "=", tenantId)
+      .where("status", "=", "pending")
+      .execute();
+  }
+
+  /**
    * Creates a pending row for each of the tenant's features, plans and accounts that has none.
    * Returns how many were created.
    *
