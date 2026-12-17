@@ -1,10 +1,14 @@
+import type { Queue } from "bullmq";
 import { DatabaseError } from "pg";
 
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 
+import type { Env } from "@/config/env.schema.js";
 import type { DatabaseService } from "@/database/database.service.js";
 import type { Feature } from "@/database/types/feature.table.js";
-import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
+import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import type { FeatureRepository } from "./feature.repository.js";
@@ -103,14 +107,32 @@ describe("FeatureService", () => {
       expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
     });
 
+    it("update of only the unit does not mark dirty", async () => {
+      featureRepository.update.mockResolvedValue(row({ unit: "call" }));
+      await service.update(TENANT, ID, { unit: "call" });
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
     it("a failing dispatch does not fail the request", async () => {
-      // dispatch is contractually non-throwing: it swallows queue errors itself, so a mocked
-      // resolve after a Redis failure is the realistic shape.
+      // A real FlexpriceSyncService whose queue rejects: dispatch must swallow it.
+      const queue = { add: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) };
+      const real = new FlexpriceSyncService(
+        { markDirty: vi.fn().mockResolvedValue(syncRow) } as unknown as FlexpriceSyncRepository,
+        queue as unknown as Queue,
+        { get: () => true } as unknown as ConfigService<Env, true>
+      );
+      const failing = new FeatureService(
+        featureRepository as unknown as FeatureRepository,
+        tenantService as unknown as TenantService,
+        real,
+        db as unknown as DatabaseService
+      );
       featureRepository.insert.mockResolvedValue(row());
-      flexpriceSync.dispatch.mockResolvedValue(undefined);
       await expect(
-        service.create(TENANT, { key: "api_calls", name: "API calls", type: "quota" })
+        failing.create(TENANT, { key: "api_calls", name: "API calls", type: "quota" })
       ).resolves.toMatchObject({ id: ID });
+      expect(queue.add).toHaveBeenCalled();
     });
   });
 

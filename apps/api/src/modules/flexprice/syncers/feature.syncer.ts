@@ -19,7 +19,8 @@ export class FeatureSyncer implements Syncer {
     if (row.flexprice_id) {
       const { id } = await client.updateFeature(apiKey, row.flexprice_id, {
         name: feature.name,
-        description,
+        // An omitted description keeps the old one in Flexprice (`*string` omitempty); "" clears it.
+        description: feature.description ?? "",
       });
       return { flexpriceId: id, meta: {} };
     }

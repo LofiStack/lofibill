@@ -104,4 +104,13 @@ describe("FeatureSyncer", () => {
     expect(client.findFeature).not.toHaveBeenCalled();
     expect(client.createFeature).not.toHaveBeenCalled();
   });
+
+  it("sends an empty description on update to clear it", async () => {
+    featureService.findOne.mockResolvedValue(feature({ description: null }));
+    await syncer.sync(ctx("feat_1"));
+    expect(client.updateFeature).toHaveBeenCalledWith("k", "feat_1", {
+      name: "API calls",
+      description: "",
+    });
+  });
 });

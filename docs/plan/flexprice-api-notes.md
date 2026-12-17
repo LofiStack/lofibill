@@ -73,6 +73,8 @@ Minimum bodies:
 
 Response: `id` (feature), `meter_id`, and an expanded `meter` object with its own `id`.
 
+Decided in Task 8: a lofibill quota's meter uses `aggregation: { type: "SUM", field: "value" }`, so usage events must carry `properties.value`.
+
 If still unknown: create the feature, read the response, and fail the sync with a clear error rather than retrying with guessed fields. Which `aggregation.type` fits a lofibill quota is a product choice (`SUM` over a `field`, or `COUNT`).
 
 ## Price

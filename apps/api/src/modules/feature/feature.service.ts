@@ -96,9 +96,12 @@ export class FeatureService {
     const result = await this.databaseService.withTransaction(async (trx) => {
       const updated = await this.featureRepository.update(tenantId, id, changes, trx);
       if (!updated) throw new NotFoundException("Feature not found");
-      return { updated, sync: await this.flexpriceSync.markDirty(tenantId, "feature", id, trx) };
+      // Only the name and description reach Flexprice.
+      const synced = changes.name !== undefined || changes.description !== undefined;
+      const sync = synced ? await this.flexpriceSync.markDirty(tenantId, "feature", id, trx) : null;
+      return { updated, sync };
     });
-    await this.flexpriceSync.dispatch(result.sync);
+    if (result.sync) await this.flexpriceSync.dispatch(result.sync);
     return toFeatureResponse(result.updated);
   }
 
