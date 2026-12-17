@@ -61,6 +61,16 @@ A tenant has a live API key (`lb_...`) and a sandbox one (`lb_test_...`), each 2
 - Postgres `bigint` columns come back as numbers (the pool's `int8` parser in `src/database/type-parsers.ts`), so type them as `number` in `types/*.table.ts`.
 - Prices are integers in minor units. `plan/currencies.ts` is the ISO 4217 list with exponents; validate currencies against it, not `Intl`.
 
+## Flexprice sync
+
+- Each tenant's features, accounts and plans (with price and entitlements) are pushed to its own Flexprice tenant, whose key staff paste in (`PUT /v1/tenants/:tenantId/flexprice/api-key`, stored encrypted). Off unless `FLEXPRICE_SYNC_ENABLED=true`.
+- Postgres is the truth: one `flexprice_sync` row per entity (`src/modules/flexprice-sync`). The write path calls `markDirty` inside its transaction and `dispatch` after the commit.
+- A BullMQ worker (`src/modules/flexprice`, `FlexpriceSyncRunner`) claims the row and runs the entity type's `Syncer`. A sweeper re-dispatches due rows every 15 seconds, so a lost job or a flushed Redis only delays a sync.
+- Retries and backoff live in Postgres (`attempts`, `next_attempt_at`), not in BullMQ. Auth and validation errors fail the row; staff retry it, and saving a key requeues the tenant's rows.
+- Not synced yet: archiving features and plans, closing accounts, subscriptions, usage, invoices and webhooks. Known gaps are in `docs/plan/flexprice-api-notes.md` (Follow-ups).
+- A new synced entity needs a `markDirty` in its write path, a `Syncer`, and an entry in `syncers` (`flexprice.module.ts`).
+- e2e runs against the compose stack; when 5432 or 6379 are taken, set `POSTGRES_PORT` and `REDIS_PORT` (the e2e config reads them).
+
 ## API specifics
 
 - Routes are URI-versioned in `configureApp`: every controller is `/v1/...` by default (`defaultVersion: "1"`), and a breaking change goes in as `@Version("2")` next to the old route. Opt out with `VERSION_NEUTRAL` (only the root sample does). Unversioned paths like `/auth/me` answer 404, and `Location` headers carry the `/v1` prefix. Swagger (`/docs`) is not versioned.

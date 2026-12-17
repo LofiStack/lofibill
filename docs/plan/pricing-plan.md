@@ -178,7 +178,7 @@ Not built now, but the tables above are shaped so they won't need a refactor:
 - **Usage** is two tables: `usage_event` (append-only, unique idempotency key per tenant so retries aren't double counted) and `usage_counter` `(subscription_id, feature_id, period_start, used)`.
   - `quota` counters are keyed by period start, so a reset needs no job.
   - `capacity` is the latest absolute count reported by the tenant's app. Our API can't see deletions in the tenant's system, so it never derives the count from +1/−1 events.
-  - For real-time speed, the fast path uses Redis counters (already in the stack) written through to Postgres.
+  - For real-time speed, the fast path uses Redis counters written through to Postgres. Redis also carries the Flexprice sync queue, which pushes features, plans and accounts to Flexprice (the "Flexprice sync" section of `AGENTS.md`); usage and subscriptions will sync the same way once they exist.
 - **Atomic check and count.** Reading usage, deciding, then counting is a race: two requests at 99,999 of 100,000 would both pass and break a hard limit. The check must reserve atomically: a Redis `INCRBY` (or a Lua script) that increments, compares with the limit, and rolls back when a hard limit is exceeded. `evaluateEntitlement` still makes the decision, on the value returned by that atomic step.
 
 ### Where the guard runs
