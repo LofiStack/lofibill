@@ -52,14 +52,15 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     const outcome = this.enabled ? "sweeper_schedule_failed" : "sweeper_removal_failed";
     Promise.resolve()
-      .then(() =>
-        this.enabled
-          ? this.queue.upsertJobScheduler(
-              SWEEP_SCHEDULER,
-              { every: 15_000 },
-              { name: SWEEP_JOB, opts: { removeOnComplete: true, removeOnFail: 100 } }
-            )
-          : this.queue.removeJobScheduler(SWEEP_SCHEDULER)
+      .then(
+        (): Promise<unknown> =>
+          this.enabled
+            ? this.queue.upsertJobScheduler(
+                SWEEP_SCHEDULER,
+                { every: 15_000 },
+                { name: SWEEP_JOB, opts: { removeOnComplete: true, removeOnFail: 100 } }
+              )
+            : this.queue.removeJobScheduler(SWEEP_SCHEDULER)
       )
       .catch((error: unknown) =>
         this.logger.warn(

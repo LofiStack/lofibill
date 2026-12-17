@@ -120,13 +120,14 @@ describe("FlexpriceSyncRunner.run", () => {
     });
     await runner.run(SYNC_ID);
     // The lease is renewed for the same length claim took, so a progressing sync keeps it.
+    const leaseSeconds = (repository.claim.mock.calls[0] as unknown[] | undefined)?.[1];
     expect(repository.saveProgress).toHaveBeenCalledWith(
       SYNC_ID,
       3,
       { flexpriceId: "plan_1", meta: { planId: "plan_1" } },
-      repository.claim.mock.calls[0]?.[1]
+      leaseSeconds
     );
-    expect(repository.claim.mock.calls[0]?.[1]).toBeGreaterThan(0);
+    expect(leaseSeconds).toBeGreaterThan(0);
     expect(repository.retryLater).toHaveBeenCalled();
   });
 
