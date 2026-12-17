@@ -5,6 +5,7 @@
 export * from "./account.js";
 export * from "./auth.js";
 export * from "./feature.js";
+export * from "./flexprice.js";
 export * from "./password.js";
 export * from "./permissions.js";
 export * from "./plan.js";

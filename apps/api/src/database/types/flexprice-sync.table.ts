@@ -1,11 +1,14 @@
 import type { Generated, GeneratedAlways, Insertable, Selectable } from "kysely";
 
-/** What a sync row points at. The migration keeps its own copy of these literals. */
-export const SYNC_ENTITY_TYPES = ["account", "feature", "plan"] as const;
-export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
+// The allowed values live in the contract. The migration keeps its own copy of these literals.
+export {
+  SYNC_ENTITY_TYPES,
+  SYNC_STATUSES,
+  type SyncEntityType,
+  type SyncStatus,
+} from "@lofibill/contract/common";
 
-export const SYNC_STATUSES = ["pending", "synced", "failed"] as const;
-export type SyncStatus = (typeof SYNC_STATUSES)[number];
+import type { SyncEntityType, SyncStatus } from "@lofibill/contract/common";
 
 /**
  * Describes the `flexprice_sync` table to Kysely: the outbox row that tracks one lofibill entity's
