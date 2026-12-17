@@ -46,6 +46,7 @@ describe("FlexpriceService", () => {
     retryAllFailed: vi.fn(),
     makePendingDue: vi.fn(),
     retry: vi.fn(),
+    retryParentFailedChildren: vi.fn(),
     findById: vi.fn(),
     listByTenant: vi.fn(),
     countByStatus: vi.fn(),
@@ -155,5 +156,19 @@ describe("FlexpriceService", () => {
     expect(syncService.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ id: ROW, version: 3 })
     );
+  });
+
+  it("retrying a feature also requeues the tenant's rows that failed waiting on a parent", async () => {
+    repository.retry.mockResolvedValue(true);
+    repository.findById.mockResolvedValue(row({ status: "pending", entity_type: "feature" }));
+    await build(KEY_B64).retry(TENANT, ROW);
+    expect(repository.retryParentFailedChildren).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("retrying a plan requeues nothing else: plans have no synced children", async () => {
+    repository.retry.mockResolvedValue(true);
+    repository.findById.mockResolvedValue(row({ status: "pending", entity_type: "plan" }));
+    await build(KEY_B64).retry(TENANT, ROW);
+    expect(repository.retryParentFailedChildren).not.toHaveBeenCalled();
   });
 });

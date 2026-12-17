@@ -303,6 +303,25 @@ export class FlexpriceSyncRepository {
   }
 
   /**
+   * Moves the tenant's rows that failed because their parent had failed (the runner's
+   * `parent <type> failed`) back to pending, due now. Called when a parent is retried, so its
+   * children follow. Returns how many moved.
+   */
+  async retryParentFailedChildren(
+    tenantId: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<number> {
+    const result = await executor
+      .updateTable("flexprice_sync")
+      .set({ status: "pending", attempts: 0, last_error: null, next_attempt_at: now })
+      .where("tenant_id", "=", tenantId)
+      .where("status", "=", "failed")
+      .where("last_error", "like", "parent %")
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows);
+  }
+
+  /**
    * Makes the tenant's pending rows due now, so the next sweep dispatches them: the ones put off
    * while it had no key, and any in backoff.
    */

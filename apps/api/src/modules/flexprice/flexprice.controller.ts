@@ -89,7 +89,8 @@ export class FlexpriceController {
   @HttpCode(200)
   @ApiOperation({
     summary: "Retry a failed sync record",
-    description: "Moves it back to pending and queues it now.",
+    description:
+      "Moves it back to pending and queues it now. Retrying a feature also requeues the plans that failed because a feature had failed.",
   })
   @ApiOkResponse({ description: "Queued for another attempt" })
   @ApiBadRequestResponse({ description: "Invalid id" })

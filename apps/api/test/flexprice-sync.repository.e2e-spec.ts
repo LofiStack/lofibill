@@ -397,6 +397,32 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     expect(await dueAt(failed.id)).toBe(later.getTime());
   });
 
+  it("retryParentFailedChildren requeues only this tenant's rows that failed on a parent", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    const fail = async (tenant: string, error: string) => {
+      const row = await repository.markDirty(tenant, "plan", randomUUID());
+      await repository.failPermanently(row.id, 1, error);
+      return row;
+    };
+    const child = await fail(tenantId, "parent feature failed");
+    const own = await fail(tenantId, "Flexprice responded 400: bad");
+    const other = await fail(otherTenantId, "parent feature failed");
+
+    expect(await repository.retryParentFailedChildren(tenantId)).toBe(1);
+    expect(await repository.findByEntity("plan", child.entity_id)).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+    });
+    expect(await repository.findByEntity("plan", own.entity_id)).toMatchObject({
+      status: "failed",
+    });
+    expect(await repository.findByEntity("plan", other.entity_id)).toMatchObject({
+      status: "failed",
+    });
+  });
+
   it("backfillTenant is idempotent and scoped to one tenant", async () => {
     const tenantId = await createTenant();
     const otherTenantId = await createTenant();
