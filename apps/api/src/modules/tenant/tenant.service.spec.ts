@@ -31,6 +31,8 @@ describe("TenantService", () => {
     list: vi.fn(),
     update: vi.fn(),
     updateApiKeyHashes: vi.fn(),
+    setFlexpriceKey: vi.fn(),
+    findFlexpriceKey: vi.fn(),
   };
   const service = new TenantService(tenantRepository as unknown as TenantRepository);
 
@@ -194,6 +196,20 @@ describe("TenantService", () => {
       tenantRepository.list.mockResolvedValue([row({ id: "a" })]);
 
       await expect(service.list({ limit: 2 })).resolves.toMatchObject({ next_cursor: null });
+    });
+  });
+
+  describe("flexprice key", () => {
+    it("setFlexpriceKey throws NotFoundException for an unknown tenant", async () => {
+      tenantRepository.setFlexpriceKey.mockResolvedValue(false);
+      await expect(service.setFlexpriceKey(ID, "v1.x.y.z")).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+    });
+
+    it("getFlexpriceKey returns undefined when none is set", async () => {
+      tenantRepository.findFlexpriceKey.mockResolvedValue(undefined);
+      await expect(service.getFlexpriceKey(ID)).resolves.toBeUndefined();
     });
   });
 });

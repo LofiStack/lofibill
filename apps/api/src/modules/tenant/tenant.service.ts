@@ -72,6 +72,18 @@ export class TenantService {
     };
   }
 
+  /** Takes ciphertext: the caller encrypts. */
+  async setFlexpriceKey(id: string, encrypted: string): Promise<void> {
+    if (!(await this.tenantRepository.setFlexpriceKey(id, encrypted))) {
+      throw new NotFoundException("Tenant not found");
+    }
+  }
+
+  /** The stored ciphertext, or undefined when none is set. */
+  getFlexpriceKey(id: string): Promise<string | undefined> {
+    return this.tenantRepository.findFlexpriceKey(id);
+  }
+
   async findOne(id: string): Promise<TenantResponse> {
     const tenant = await this.tenantRepository.findById(id);
     if (!tenant) throw new NotFoundException("Tenant not found");
