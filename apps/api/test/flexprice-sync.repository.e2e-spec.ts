@@ -186,6 +186,25 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     }
   );
 
+  it.each([
+    ["failPermanently", (id: string) => repository.failPermanently(id, 1, "422 rejected")],
+    [
+      "retryLater",
+      (id: string) => repository.retryLater(id, 1, "503", new Date("2999-01-01T00:00:00Z")),
+    ],
+  ] as const)("a late %s for an already synced version changes nothing", async (_, fail) => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+    // Worker A claimed v1, its lease expired, worker B claimed v1 again and synced it.
+    await repository.claim(row.id, 60);
+    await repository.complete(row.id, 1, { flexpriceId: "fp_1", meta: {} });
+    const synced = await repository.findByEntity("feature", row.entity_id);
+
+    await fail(row.id); // worker A finally reports its failure
+
+    expect(await repository.findByEntity("feature", row.entity_id)).toEqual(synced);
+  });
+
   it("failPermanently and retryLater with the current version record the failure", async () => {
     const tenantId = await createTenant();
     const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));

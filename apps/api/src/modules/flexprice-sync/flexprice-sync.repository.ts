@@ -117,6 +117,8 @@ export class FlexpriceSyncRepository {
         locked_until: null,
       })
       .where("id", "=", id)
+      // A late report for a version another worker already synced (expired lease) changes nothing.
+      .where("synced_version", "<", claimedVersion)
       .execute();
   }
 
@@ -154,6 +156,8 @@ export class FlexpriceSyncRepository {
         locked_until: null,
       })
       .where("id", "=", id)
+      // A late report for a version another worker already synced (expired lease) changes nothing.
+      .where("synced_version", "<", claimedVersion)
       .execute();
   }
 
