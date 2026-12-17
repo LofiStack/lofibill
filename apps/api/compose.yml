@@ -22,7 +22,8 @@ services:
   redis:
     image: redis:8.12.0-alpine
     # AOF: the daily usage counters (usageday:*) are billing data; losing them loses revenue.
-    command: [redis-server, --appendonly, "yes"]
+    # noeviction: BullMQ queue keys must never be evicted.
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
     ports:
       - 127.0.0.1:6379:6379
     volumes:

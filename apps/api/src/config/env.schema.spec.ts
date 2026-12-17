@@ -101,3 +101,37 @@ describe("envSchema SESSION_*", () => {
     expect(envSchema.safeParse({ ...insecure, NODE_ENV: "production" }).success).toBe(false);
   });
 });
+
+describe("envSchema FLEXPRICE_*", () => {
+  const key = Buffer.alloc(32, 7).toString("base64");
+
+  it("defaults sync to disabled", () => {
+    const env = envSchema.parse(valid);
+    expect(env).toMatchObject({
+      FLEXPRICE_SYNC_ENABLED: false,
+      FLEXPRICE_API_URL: "https://us.api.flexprice.io/v1",
+    });
+    expect(env.FLEXPRICE_KEY_ENCRYPTION_KEY).toBeUndefined();
+  });
+
+  it("rejects FLEXPRICE_SYNC_ENABLED=true without an encryption key", () => {
+    expect(envSchema.safeParse({ ...valid, FLEXPRICE_SYNC_ENABLED: "true" }).success).toBe(false);
+  });
+
+  it("rejects an encryption key that is not 32 bytes of base64", () => {
+    for (const bad of [
+      "short",
+      Buffer.alloc(16).toString("base64"),
+      Buffer.alloc(33).toString("base64"),
+    ]) {
+      expect(envSchema.safeParse({ ...valid, FLEXPRICE_KEY_ENCRYPTION_KEY: bad }).success).toBe(
+        false
+      );
+    }
+  });
+
+  it("accepts a 32 byte base64 key", () => {
+    const env = { ...valid, FLEXPRICE_SYNC_ENABLED: "true", FLEXPRICE_KEY_ENCRYPTION_KEY: key };
+    expect(envSchema.parse(env).FLEXPRICE_KEY_ENCRYPTION_KEY).toBe(key);
+  });
+});
