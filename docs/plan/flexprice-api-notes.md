@@ -1,0 +1,161 @@
+# Flexprice API notes
+
+Everything here comes from the Flexprice Go source (a local checkout of `github.com/flexprice/flexprice` at `a05dd163`, `Merge pull request #3716`), read from `internal/api/dto`, `internal/types`, `internal/api/router.go`, `internal/errors` and `internal/repository/ent`. **No live call was made.** Every section is `UNVERIFIED against a live tenant`; the hosted Flexprice may differ from this checkout. Later tasks (5, 7, 9, 10, 11) transcribe these field names, so re-check the items below before relying on them.
+
+Auth: the API key goes in the `x-api-key` header (default of `config.Auth.Header`). Errors are JSON `{ "code", "message", "http_status_code", "details" }` (`internal/errors/dto.go`). List and search responses are `{ "items": [...], "pagination": { "total", "limit", "offset" } }`. Every resource's id is the `id` field in its response.
+
+## Needs live verification
+
+- [ ] Duplicate `POST /customers` (same `external_id`) answers 409 with `code: "already_exists"`.
+- [ ] Duplicate `POST /features` and `POST /plans` (same `lookup_key`) answer 409 `already_exists`.
+- [ ] `GET /customers/external/{external_id}` answers 404 `not_found` for an unknown id.
+- [ ] `GET /plans?lookup_key=` and `POST /features/search` with `lookup_key` filter really filter (not return everything).
+- [ ] `DELETE /prices/{id}` needs a JSON body (send `{}`); an empty body may be rejected with 400.
+- [ ] A replacement price on the same plan is accepted after the old one has an `end_date`.
+- [ ] Whether the hosted service has a rate limiter, and whether 429 carries `Retry-After`.
+- [ ] Metered entitlement: "unlimited" via `grant_unlimited: true` versus `usage_limit: null`; whether `usage_reset_period` accepts `DAILY`, `WEEKLY`, `ANNUAL` (the enum says yes).
+- [ ] Price `currency` is accepted in lower and upper case.
+
+## Duplicate create
+
+Source: `internal/repository/ent/customer.go`, `plan.go`, `feature.go`; `internal/errors/errors.go`. UNVERIFIED against a live tenant.
+
+- A unique-constraint violation is marked `ErrAlreadyExists`, which maps to **HTTP 409**, body `code: "already_exists"`, `message` is the hint:
+  - customer: "A customer with this identifier already exists", `details.external_id`.
+  - feature: "A feature with this lookup key already exists", `details.lookup_key`.
+  - plan: "Plan with this name already exists" (any constraint error on plan insert, so it also covers a duplicate `lookup_key`).
+- Uniqueness is per tenant and environment. For plans and features it only applies to **published** rows with a non-empty `lookup_key`, so an archived or deleted row frees its key. Customer `external_id` is unique too (`Idx_tenant_environment_external_id_unique`).
+- Other customer constraint errors are also marked `already_exists`, so do not infer the cause from the status alone.
+
+If still unknown: treat 409 as "exists", then look it up (see Lookups) and adopt it. If the status differs, fall back to "create fails, look up by key, adopt on hit". Do not parse `message`.
+
+## Lookups
+
+Source: `internal/api/router.go`, `internal/types/customer.go`, `feature.go`, `plan.go`, `filter.go`. UNVERIFIED against a live tenant.
+
+- Customer by external id: `GET /customers/external/{external_id}` (same handler as `GET /customers/lookup/{lookup_key}`). Returns the customer object; 404 if absent. There is no `external_customer_id` path; the field is `external_id`.
+- Customer search: `POST /customers/search` with body `{ "external_id": "...", "external_ids": [...], "email": "...", "limit": n }`.
+- Feature by lookup key: `POST /features/search` with `{ "lookup_key": "...", "limit": 1 }`. `lookup_keys` (array), `feature_ids`, `meter_ids`, `name_contains` also exist. `GET /features?lookup_key=` takes the same filter as query params. There is no `GET /features/lookup/{key}`.
+- Plan by lookup key: `GET /plans?lookup_key=...` or `POST /plans/search` with `{ "lookup_key": "..." }` (`PlanFilter.lookup_key`, a string).
+- Price by lookup key: `GET /prices/lookup/{lookup_key}`; `POST /prices/search` too.
+- Filter defaults: `limit` is 1 to 1000, default 50; `status` filter exists (`published`, `archived`, `deleted`), so check the default includes what you need.
+
+If still unknown: list with the filter and compare `lookup_key` on every returned item client-side; never trust that the filter narrowed the result.
+
+## Features
+
+Source: `internal/api/dto/feature.go`, `internal/api/dto/meter.go`, `internal/types/feature.go`, `reset_usage.go`, `aggregation.go`. UNVERIFIED against a live tenant.
+
+`POST /features` body (`CreateFeatureRequest`):
+
+| field                                  | notes                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `name`                                 | required                                                              |
+| `type`                                 | required: `boolean`, `metered`, `static` (also `config`, unused here) |
+| `lookup_key`                           | optional string                                                       |
+| `description`, `metadata` (string map) | optional                                                              |
+| `unit_singular`, `unit_plural`         | optional, but must be sent together                                   |
+| `meter`                                | required for `metered` unless `meter_id` is given                     |
+| `meter_id`                             | alternative to inline `meter`                                         |
+
+Minimum bodies:
+
+- boolean: `{ "name", "type": "boolean", "lookup_key" }`
+- static: `{ "name", "type": "static", "lookup_key" }`
+- metered: `{ "name", "type": "metered", "lookup_key", "meter": { "name", "event_name", "aggregation": { "type", "field" }, "reset_usage" } }`
+
+`meter` (`CreateMeterRequest`): `name` (required), `event_name` (required), `aggregation` (required), `reset_usage` (required), `filters` (optional).
+
+- `aggregation.type`: `COUNT`, `SUM`, `AVG`, `COUNT_UNIQUE`, `LATEST`, `SUM_WITH_MULTIPLIER`, `MAX`, `WEIGHTED_SUM`. Upper case.
+- `aggregation.field`: the key in the event's `properties` to aggregate; needed for everything except `COUNT`. Also optional `expression`, `multiplier`.
+- `reset_usage`: `BILLING_PERIOD` or `NEVER`. Upper case.
+
+Response: `id` (feature), `meter_id`, and an expanded `meter` object with its own `id`.
+
+If still unknown: create the feature, read the response, and fail the sync with a clear error rather than retrying with guessed fields. Which `aggregation.type` fits a lofibill quota is a product choice (`SUM` over a `field`, or `COUNT`).
+
+## Price
+
+Source: `internal/api/dto/price.go` (`CreatePriceRequest`, `Validate`, `ToPrice`), `internal/types/price.go`, `invoice.go`. UNVERIFIED against a live tenant.
+
+`POST /prices`, flat recurring plan price:
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "<plan id>",
+  "type": "FIXED",
+  "price_unit_type": "FIAT",
+  "billing_model": "FLAT_FEE",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "invoice_cadence": "ADVANCE",
+  "amount": "19.99",
+  "currency": "usd",
+  "trial_period_days": 0,
+  "lookup_key": "optional"
+}
+```
+
+- Required by the validator: `currency` (exactly 3 characters), `entity_type`, `entity_id`, `type`, `price_unit_type`, `billing_period`, `billing_model`, `invoice_cadence`. `price_unit_type` is defaulted to `FIAT` when empty; `billing_period_count` must be at least 1. `amount` is required for `FLAT_FEE` with a fiat unit.
+- `amount` is a decimal **string** in major units (`"19.99"`), not minor units. Convert from lofibill's integer minor units using the currency exponent.
+- `billing_cadence` is **not** a request field; the server always stores `RECURRING`.
+- Enums (all upper case): `entity_type` `PLAN`, `SUBSCRIPTION`, `ADDON`, `PRICE`, `COSTSHEET`; `type` `FIXED`, `USAGE`; `billing_model` `FLAT_FEE`, `PACKAGE`, `TIERED`; `billing_period` `MONTHLY`, `ANNUAL`, `WEEKLY`, `DAILY`, `QUARTERLY`, `HALF_YEARLY`, `ONETIME`; `invoice_cadence` `ARREAR`, `ADVANCE` (ONETIME requires `ADVANCE`). The brief's period list matches except that it lacks `ONETIME`.
+- Currency: stored lower case (`strings.ToLower` in `repository/ent/price.go`); the length check does not constrain case. Send lower case to be safe.
+- `trial_period_days`: non-negative; above 0 only for `type: FIXED` and a recurring period, else 400.
+- `start_date` optional; a `FIXED` price without one is defaulted to `2000-01-01T00:00:00Z`. `end_date` optional and must not precede `start_date`.
+- A `USAGE` price additionally needs `meter_id`; it cannot carry `min_quantity`.
+- Response: `id`.
+
+If still unknown: send exactly the body above; on a 400 read `message` and `details`, and fail the sync with that text. Do not guess alternative field names.
+
+## Price replacement
+
+Source: `internal/api/v1/price.go` (`DeletePrice`), `internal/ee/service/price.go` (`DeletePrice`, `CreatePrice`), `dto.DeletePriceRequest`. UNVERIFIED against a live tenant.
+
+- `DELETE /prices/{id}` does **not** remove the row. It terminates it by setting `end_date` (default: now, or the body's `end_date`). Success is 200 `{ "message": "price deleted successfully" }`.
+- The handler binds a JSON body (`{ "end_date": "<RFC3339>" }`, optional). Send `{}` with `Content-Type: application/json`; an empty body may fail binding with 400.
+- Terminating an already ended price is 400 `validation_error` ("price is already terminated"). `end_date` before the price's `start_date` is 400.
+- Source shows no rule rejecting a second price on the same plan, currency and period. `CreatePrice` only checks the entity exists. So "terminate the old price, then create the new one" should work. To avoid a gap, give the new price a `start_date` equal to the old one's `end_date`.
+- Alternative: `PUT /prices/{id}` (`UpdatePriceRequest`: `amount`, `effective_from`, `lookup_key` ...) versions the price server-side. Not used here; prefer terminate and create.
+
+If still unknown: terminate then create; if the create is rejected as a duplicate, stop the sync as failed and surface the body. Make the two calls resumable (record the old price id before deleting).
+
+## Entitlements
+
+Source: `internal/api/dto/entitlement.go`, `internal/types/entitlement.go`, `internal/api/router.go`. UNVERIFIED against a live tenant.
+
+`POST /entitlements` (`CreateEntitlementRequest`), plan-scoped:
+
+| field                | notes                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------- |
+| `plan_id`            | the plan; alternatively `entity_type: "PLAN"` plus `entity_id`. One form is required.                    |
+| `feature_id`         | required                                                                                                 |
+| `feature_type`       | required, must match the feature: `boolean`, `metered`, `static`                                         |
+| `is_enabled`         | boolean; forced `true` for `metered` and `static`                                                        |
+| `usage_limit`        | `int64` or `null`. Deprecated in favour of `grant_quota`; a metered `usage_limit` is converted on create |
+| `usage_reset_period` | `MONTHLY`, `ANNUAL`, `WEEKLY`, `DAILY`, `QUARTERLY`, `HALF_YEARLY`, `NEVER`                              |
+| `is_soft_limit`      | boolean                                                                                                  |
+| `static_value`       | required (non-empty string) for `static`                                                                 |
+| `grant_quota`        | decimal string, the newer way to give a metered allowance                                                |
+| `grant_unlimited`    | `true` for no ceiling; cannot be combined with `grant_quota`                                             |
+
+- boolean: `{ "plan_id", "feature_id", "feature_type": "boolean", "is_enabled": true }`.
+- static: `{ "plan_id", "feature_id", "feature_type": "static", "static_value": "..." }`.
+- metered: `{ "plan_id", "feature_id", "feature_type": "metered", "usage_limit": 1000, "usage_reset_period": "MONTHLY", "is_soft_limit": false }`.
+- Unlimited metered: a `usage_limit` of `null` (the field has no `omitempty`) is the legacy reading; the explicit form is `grant_unlimited: true`. The server also has `grant_*` config fields (all-or-nothing); not needed for the plain case.
+- Reset periods: the enum has `DAILY`, `WEEKLY` and `ANNUAL`, so lofibill's day, week and year resets map directly. Case is upper.
+- `PUT /entitlements/{id}` (`UpdateEntitlementRequest`): `is_enabled`, `usage_limit`, `usage_reset_period`, `is_soft_limit`, `static_value`, `grant_quota`, `grant_unlimited`; no `plan_id`, `feature_id` or `feature_type`. `DELETE /entitlements/{id}` removes it. `POST /entitlements/search` and `GET /entitlements` list; `GET /plans/{id}/entitlements` lists a plan's.
+- Response: `id`.
+
+If still unknown: read the created entitlement's response and compare to what was sent; if `usage_limit: null` does not mean unlimited, use `grant_unlimited: true`.
+
+## Rate limits
+
+Source: `internal/errors/errors.go` (`ErrTooManyRequests` maps to 429 `too_many_requests`); `internal/httpclient/logging.go` reads `Retry-After` on responses from other providers. A search of the source found **no inbound rate limiter** and no code that sets a `Retry-After` header. UNVERIFIED against a live tenant; the hosted service may sit behind a gateway that limits.
+
+- Treat 429 and 503 as retryable.
+- If a `Retry-After` header is present (seconds or an HTTP date), wait that long; otherwise use exponential backoff with jitter (for example 1s, 2s, 4s, capped at 30s) and a bounded number of attempts.
+- Never retry a 4xx other than 429; 409 means "already exists" (see Duplicate create).
+
+If still unknown: the backoff above is safe whether or not the header exists.
