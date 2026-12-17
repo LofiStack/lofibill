@@ -15,6 +15,8 @@ import { FlexpriceSyncRepository } from "./flexprice-sync.repository.js";
 export const FLEXPRICE_QUEUE = "flexprice-sync";
 export const SYNC_JOB = "sync";
 export const SWEEP_JOB = "sweep";
+/** Longest `dispatch` waits for Redis before leaving the row to the sweeper. */
+export const DISPATCH_TIMEOUT_MS = 2000;
 
 export const syncJobDataSchema = z.object({
   syncId: z.uuid(),
@@ -60,24 +62,42 @@ export class FlexpriceSyncService implements OnApplicationBootstrap {
   async dispatch(row: Pick<FlexpriceSync, "id" | "version">): Promise<void> {
     if (!this.enabled) return;
     const data: SyncJobData = { syncId: row.id, version: row.version };
+    // While Redis is down, ioredis holds the command in its offline queue (maxRetriesPerRequest is
+    // null), so `add` neither fails nor resolves. Stop waiting after DISPATCH_TIMEOUT_MS so a
+    // request never hangs. If the held `add` lands later, or the sweeper re-dispatches, the jobId
+    // (one per syncId:version) makes BullMQ keep a single job.
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), DISPATCH_TIMEOUT_MS);
+    });
+    // Wrapped so a synchronous throw from `add` is caught too: dispatch must never throw.
+    const add = Promise.resolve()
+      .then(() =>
+        this.queue.add(SYNC_JOB, data, {
+          jobId: `${row.id}:${row.version}`,
+          attempts: 1, // retry timing lives in Postgres (next_attempt_at), not in BullMQ
+          removeOnComplete: true,
+          removeOnFail: 1000,
+        })
+      )
+      .then(
+        () => "added" as const,
+        (error: unknown) => (error instanceof Error ? error.name : "unknown")
+      );
     try {
-      await this.queue.add(SYNC_JOB, data, {
-        // One job per version: re-dispatching the same version (sweeper) is a no-op in BullMQ.
-        jobId: `${row.id}:${row.version}`,
-        attempts: 1, // retry timing lives in Postgres (next_attempt_at), not in BullMQ
-        removeOnComplete: true,
-        removeOnFail: 1000,
-      });
-    } catch (error) {
+      const outcome = await Promise.race([add, timeout]);
+      if (outcome === "added") return;
       this.logger.warn(
         {
           syncId: row.id,
           version: row.version,
-          outcome: "enqueue_failed",
-          reason: (error as Error).name,
+          outcome: outcome === "timeout" ? "enqueue_timeout" : "enqueue_failed",
+          reason: outcome,
         },
         "Flexprice sync job not enqueued; the sweeper will retry"
       );
+    } finally {
+      clearTimeout(timer);
     }
   }
 

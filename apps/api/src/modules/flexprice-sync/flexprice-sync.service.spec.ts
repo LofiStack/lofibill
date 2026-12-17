@@ -8,7 +8,7 @@ import type { Database } from "@/database/database.types.js";
 import type { FlexpriceSync } from "@/database/types/flexprice-sync.table.js";
 
 import type { FlexpriceSyncRepository } from "./flexprice-sync.repository.js";
-import { FlexpriceSyncService } from "./flexprice-sync.service.js";
+import { DISPATCH_TIMEOUT_MS, FlexpriceSyncService } from "./flexprice-sync.service.js";
 
 const TENANT = "0197e0a8-0000-7000-8000-000000000001";
 const SYNC_ID = "0197e0a8-5b1c-7c3a-9d2e-4f5a6b7c8d9e";
@@ -51,6 +51,46 @@ describe("FlexpriceSyncService", () => {
   it("dispatch swallows a queue error and does not throw", async () => {
     queue.add.mockRejectedValue(new Error("ECONNREFUSED"));
     await expect(service.dispatch({ id: SYNC_ID, version: 3 })).resolves.toBeUndefined();
+  });
+
+  describe("during a Redis outage", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("dispatch returns after the timeout when queue.add never settles", async () => {
+      queue.add.mockReturnValue(new Promise(() => {}));
+      let settled = false;
+      const pending = service.dispatch({ id: SYNC_ID, version: 3 }).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(DISPATCH_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toBeUndefined();
+      expect(settled).toBe(true);
+    });
+
+    it("a late add after the timeout neither throws nor adds a second job", async () => {
+      let resolveAdd!: () => void;
+      queue.add.mockReturnValue(new Promise<void>((resolve) => (resolveAdd = resolve)));
+      const pending = service.dispatch({ id: SYNC_ID, version: 3 });
+      await vi.advanceTimersByTimeAsync(DISPATCH_TIMEOUT_MS);
+      await expect(pending).resolves.toBeUndefined();
+      resolveAdd();
+      await vi.runAllTimersAsync();
+      expect(queue.add).toHaveBeenCalledTimes(1);
+      expect(queue.add).toHaveBeenCalledWith(
+        "sync",
+        { syncId: SYNC_ID, version: 3 },
+        expect.objectContaining({ jobId: `${SYNC_ID}:3` })
+      );
+    });
+
+    it("clears the timer when add settles first", async () => {
+      queue.add.mockResolvedValue(undefined);
+      await service.dispatch({ id: SYNC_ID, version: 3 });
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("dispatch does nothing when sync is disabled", async () => {
