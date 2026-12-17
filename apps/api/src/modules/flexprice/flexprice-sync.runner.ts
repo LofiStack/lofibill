@@ -15,6 +15,7 @@ import {
 } from "./flexprice.errors.js";
 import {
   ParentNotSyncedError,
+  StaleSyncError,
   SYNCERS,
   type Syncer,
   type SyncResult,
@@ -77,9 +78,18 @@ export class FlexpriceSyncRunner {
         client: this.client,
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,
-        checkpoint: (progress) => this.repository.saveProgress(row.id, progress),
+        checkpoint: async (progress) => {
+          if (!(await this.repository.saveProgress(row.id, version, progress))) {
+            throw new StaleSyncError();
+          }
+        },
       });
     } catch (error) {
+      if (error instanceof StaleSyncError) {
+        // A stale worker (expired lease): the row belongs to whoever synced it. Record nothing.
+        this.log(row, attempt, "stale");
+        return;
+      }
       await this.recordFailure(row, version, attempt, error);
       return;
     }

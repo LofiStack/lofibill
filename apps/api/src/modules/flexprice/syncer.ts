@@ -13,7 +13,8 @@ export interface SyncContext {
   flexpriceIdOf(type: SyncEntityType, entityId: string): Promise<string | undefined>;
   /**
    * Saves what now exists in Flexprice before the sync finishes, so a retry after a later step
-   * fails reads it from `row`. `meta` replaces the row's meta.
+   * fails reads it from `row`. `meta` replaces the row's meta. Throws StaleSyncError when another
+   * worker already synced this version, so the syncer stops before its next Flexprice call.
    */
   checkpoint(progress: { flexpriceId: string; meta: Record<string, unknown> }): Promise<void>;
 }
@@ -41,5 +42,13 @@ export class UnsupportedMappingError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "UnsupportedMappingError";
+  }
+}
+
+/** Another worker already synced the claimed version. The runner stops and records nothing. */
+export class StaleSyncError extends Error {
+  constructor() {
+    super("The sync row was already synced by another worker");
+    this.name = "StaleSyncError";
   }
 }

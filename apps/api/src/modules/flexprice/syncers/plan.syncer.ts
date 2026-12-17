@@ -42,7 +42,8 @@ type PlanMeta = {
  * 3. Terminate every stale price, checkpointing after each, whatever the fingerprint says.
  *
  * Known ceiling: a crash after `createPrice` returns but before its checkpoint is written leaves
- * an unrecorded price, and the retry creates another. Closing it needs a price lookup in Flexprice.
+ * an unrecorded price, and the retry creates another. A deterministic price `lookup_key`, checked
+ * with `GET /prices/lookup/{lookup_key}` before creating, would close it.
  */
 @Injectable()
 export class PlanSyncer implements Syncer {

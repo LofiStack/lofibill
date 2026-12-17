@@ -113,16 +113,41 @@ describe("FlexpriceSyncRunner.run", () => {
 
   it("gives syncers checkpoint, which saves progress on the claimed row", async () => {
     const { runner, repository, syncer } = setup();
+    repository.saveProgress.mockResolvedValue(true);
     syncer.sync.mockImplementation(async (ctx) => {
       await ctx.checkpoint({ flexpriceId: "plan_1", meta: { planId: "plan_1" } });
       throw new FlexpriceTransientError("boom");
     });
     await runner.run(SYNC_ID);
-    expect(repository.saveProgress).toHaveBeenCalledWith(SYNC_ID, {
+    expect(repository.saveProgress).toHaveBeenCalledWith(SYNC_ID, 3, {
       flexpriceId: "plan_1",
       meta: { planId: "plan_1" },
     });
     expect(repository.retryLater).toHaveBeenCalled();
+  });
+
+  it("a lost checkpoint aborts the sync before the next client call and records no outcome", async () => {
+    const { runner, repository, syncer } = setup();
+    // Another worker already completed this version: the stale worker's checkpoint is refused.
+    repository.saveProgress.mockResolvedValue(false);
+    const nextCall = vi.fn();
+    syncer.sync.mockImplementation(async (ctx) => {
+      await ctx.checkpoint({ flexpriceId: "plan_1", meta: { planId: "plan_1" } });
+      nextCall();
+      return { flexpriceId: "plan_1", meta: {} };
+    });
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    await runner.run(SYNC_ID);
+    expect(nextCall).not.toHaveBeenCalled();
+    expect(repository.complete).not.toHaveBeenCalled();
+    expect(repository.retryLater).not.toHaveBeenCalled();
+    expect(repository.failPermanently).not.toHaveBeenCalled();
+    expect(repository.deferWithoutAttempt).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "stale", entity_id: PLAN_ID }),
+      expect.any(String)
+    );
+    warn.mockRestore();
   });
 
   it("skips a row that claim returns nothing for", async () => {

@@ -88,7 +88,9 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     const featureId = await createFeature(tenantId);
     const row = await repository.markDirty(tenantId, "feature", featureId);
 
-    await repository.saveProgress(row.id, { flexpriceId: "fp_1", meta: { planId: "fp_1" } });
+    await expect(
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_1", meta: { planId: "fp_1" } })
+    ).resolves.toBe(true);
 
     const saved = await repository.findByEntity("feature", featureId);
     expect(saved).toMatchObject({
@@ -97,6 +99,22 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
       status: "pending",
       version: 1,
       synced_version: 0,
+    });
+  });
+
+  it("saveProgress after complete(id, v) changes nothing and reports false", async () => {
+    const tenantId = await createTenant();
+    const featureId = await createFeature(tenantId);
+    const row = await repository.markDirty(tenantId, "feature", featureId);
+    await repository.complete(row.id, 1, { flexpriceId: "fp_done", meta: { priceId: "p2" } });
+
+    await expect(
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_stale", meta: { priceId: "p1" } })
+    ).resolves.toBe(false);
+
+    expect(await repository.findByEntity("feature", featureId)).toMatchObject({
+      flexprice_id: "fp_done",
+      meta: { priceId: "p2" },
     });
   });
 

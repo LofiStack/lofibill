@@ -96,22 +96,26 @@ export class FlexpriceSyncRepository {
   }
 
   /**
-   * Records what a sync already created in Flexprice, mid-sync, without touching its status or
-   * version: those facts hold whatever lofibill version is current.
+   * Records what a sync of `claimedVersion` already created in Flexprice, mid-sync, without
+   * touching its status or versions. Returns false, changing nothing, once `claimedVersion` (or a
+   * newer one) is synced: the caller is a stale worker whose lease expired and must stop.
    *
-   * ponytail: unguarded, so a worker whose lease expired could overwrite a newer worker's meta;
-   * guard on the lease owner if leases ever expire in practice.
+   * ponytail: two live workers on the same version can still interleave checkpoints before either
+   * completes (only after a lease expires mid-sync); closing that needs a lease token from `claim`.
    */
   async saveProgress(
     id: string,
+    claimedVersion: number,
     progress: { flexpriceId: string; meta: Record<string, unknown> },
     executor: Kysely<Database> = this.databaseService.kysely
-  ): Promise<void> {
-    await executor
+  ): Promise<boolean> {
+    const result = await executor
       .updateTable("flexprice_sync")
       .set({ flexprice_id: progress.flexpriceId, meta: progress.meta })
       .where("id", "=", id)
-      .execute();
+      .where("synced_version", "<", claimedVersion)
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
   }
 
   /**
