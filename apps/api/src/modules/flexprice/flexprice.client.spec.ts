@@ -123,6 +123,29 @@ describe("FlexpriceClient helpers", () => {
     await expect(client.findPlan(KEY, "free")).resolves.toBeUndefined();
   });
 
+  it("listPlanEntitlements returns each entitlement's id and feature_id", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({
+        items: [{ id: "e1", feature_id: "f1", plan_id: "p 1", is_enabled: true }],
+        pagination: { total: 1 },
+      })
+    );
+    await expect(client.listPlanEntitlements(KEY, "p 1")).resolves.toEqual([
+      { id: "e1", feature_id: "f1" },
+    ]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://flex.test/v1/plans/p%201/entitlements");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("GET");
+  });
+
+  it("listPlanEntitlements reads null items as none and a wrong shape as transient", async () => {
+    const { client } = setup(() => json({ items: null }));
+    await expect(client.listPlanEntitlements(KEY, "p1")).resolves.toEqual([]);
+    const bad = setup(() => json({ items: [{ id: 1 }] }));
+    await expect(bad.client.listPlanEntitlements(KEY, "p1")).rejects.toBeInstanceOf(
+      FlexpriceTransientError
+    );
+  });
+
   it("create and update helpers hit the noted paths", async () => {
     const { client, fetchMock } = setup(() => json({ id: "x" }));
     await client.createCustomer(KEY, { external_id: "e", name: "n" });

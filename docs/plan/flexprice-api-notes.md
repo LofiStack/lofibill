@@ -147,7 +147,7 @@ Source: `internal/api/dto/entitlement.go`, `internal/types/entitlement.go`, `int
 - static: `{ "plan_id", "feature_id", "feature_type": "static", "static_value": "..." }`.
 - metered: `{ "plan_id", "feature_id", "feature_type": "metered", "usage_limit": 1000, "usage_reset_period": "MONTHLY", "is_soft_limit": false }`.
 - Unlimited metered: a `usage_limit` of `null` (the field has no `omitempty`) is the legacy reading; the explicit form is `grant_unlimited: true`. The server also has `grant_*` config fields (all-or-nothing); not needed for the plain case.
-- Reset periods: the enum has `DAILY`, `WEEKLY` and `ANNUAL`, so lofibill's day, week and year resets map directly. Case is upper.
+- Reset periods: the enum has `DAILY`, `WEEKLY` and `ANNUAL` (upper case). That doesn't mean a day, week or year reset is honoured: a derived grant ignores `usage_reset_period` (see below), so lofibill accepts a reset only when it matches the plan's billing period.
 - `PUT /entitlements/{id}` (`UpdateEntitlementRequest`): `is_enabled`, `usage_limit`, `usage_reset_period`, `is_soft_limit`, `static_value`, `grant_quota`, `grant_unlimited`; no `plan_id`, `feature_id` or `feature_type`. `DELETE /entitlements/{id}` removes it. `POST /entitlements/search` and `GET /entitlements` list; `GET /plans/{id}/entitlements` lists a plan's.
 - Response: `id`.
 
@@ -159,6 +159,13 @@ What lofibill does (Task 11), from the source, UNVERIFIED live:
 - Quota change = delete + recreate. The update ignores a null `usage_limit` and leaves a derived grant's quota unchanged, so the syncer can't change a quota's limit or switch it to or from unlimited with an update. When a quota changes, it deletes the entitlement and then creates it again. The entitlement id changes, and for a moment the plan doesn't grant the feature. Subscription entitlements created from the old one may still point at the old id. Revisit once subscriptions sync. A changed capacity (static) is updated in place.
 - A capacity's soft enforcement is lost: `static` has no soft limit, so switching a capacity between soft and hard sends nothing. An unlimited capacity fails with `unsupported unlimited capacity`, because `static_value` must be non-empty.
 - A repeated `DELETE /entitlements/{id}` soft-archives again and answers 2xx. A 404 means it never existed, which the syncer counts as done.
+- Duplicate create: `(entity, feature)` is unique among published entitlements, so a second create answers 409 (`ErrAlreadyExists`, `internal/repository/ent/entitlement.go:104-112`). This happens when a create landed but its checkpoint didn't, or when an adopted plan already had the entitlement. The syncer then lists `GET /plans/{id}/entitlements` (`{ items: [{ id, feature_id, ... }] }`, all of them in one page, no pagination) and finds the one with that `feature_id`. It updates a static one, and deletes and recreates a metered one. With no match it rethrows the 409.
+
+Follow-ups:
+
+- Reject an unsupported quota reset or an unlimited capacity when it is written (or show the failed sync to staff). Today the staff API accepts it and only the plan's sync fails, permanently.
+- A change to a plan's interval strands its quotas: a `month` quota on a plan that becomes annual (or a `day` quota whose plan stops being daily) makes the plan's sync fail until the quota is changed too.
+- `limit_value` 0 needs live verification on the legacy (non-grant) path: Flexprice's update reads `usage_limit: 0` as "no limit", and a create with 0 may also read as unlimited.
 
 ## Rate limits
 

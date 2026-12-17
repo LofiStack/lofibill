@@ -19,6 +19,9 @@ const idSchema = z.object({ id: z.string() });
 const listSchema = z.object({
   items: z.array(z.object({ id: z.string(), lookup_key: z.string().nullish() })).nullish(),
 });
+const planEntitlementsSchema = z.object({
+  items: z.array(z.object({ id: z.string(), feature_id: z.string() })).nullish(),
+});
 // Flexprice documents `{ message }`; the brief names `error.message`. Accept both.
 const errorBodySchema = z.object({
   message: z.string().optional(),
@@ -279,6 +282,21 @@ export class FlexpriceClient {
 
   updateEntitlement(apiKey: string, id: string, body: FlexpriceEntitlementBody) {
     return this.requestId(apiKey, "PUT", `/entitlements/${encodeURIComponent(id)}`, body);
+  }
+
+  /**
+   * The plan's published entitlements. Flexprice returns them all in one page (a no-limit filter in
+   * `GetPlanEntitlements`), so there is no pagination to follow.
+   */
+  async listPlanEntitlements(
+    apiKey: string,
+    planId: string
+  ): Promise<{ id: string; feature_id: string }[]> {
+    const { items } = this.parseOrTransient(
+      planEntitlementsSchema,
+      await this.request(apiKey, "GET", `/plans/${encodeURIComponent(planId)}/entitlements`)
+    );
+    return (items ?? []).map(({ id, feature_id }) => ({ id, feature_id }));
   }
 
   async deleteEntitlement(apiKey: string, id: string): Promise<void> {

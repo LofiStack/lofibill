@@ -60,8 +60,13 @@ type PlanMeta = {
  *    because Flexprice's update ignores a null `usage_limit` and keeps a derived grant's quota, so
  *    an update can't reliably change the limit or toggle unlimited.
  *
- * Known ceiling: a crash after `createPrice` (or `createEntitlement`) returns but before its
- * checkpoint is written leaves an unrecorded price (or entitlement), and the retry creates another. A deterministic price `lookup_key`, checked
+ * A create whose checkpoint was lost (crash after `createEntitlement` returned) leaves an
+ * entitlement Flexprice holds but `meta` doesn't. The retry's create then answers 409, and the
+ * syncer adopts it: it finds it among the plan's entitlements by feature and reconciles it like
+ * a changed one.
+ *
+ * Known ceiling: a crash after `createPrice` returns but before its checkpoint is written leaves
+ * an unrecorded price, and the retry creates another. A deterministic price `lookup_key`, checked
  * with `GET /prices/lookup/{lookup_key}` before creating, would close it.
  */
 @Injectable()
@@ -165,25 +170,46 @@ export class PlanSyncer implements Syncer {
       const fingerprint = entitlementFingerprint(body);
       const existing = synced[id];
       if (existing?.fingerprint === fingerprint) continue;
-      if (existing && body.feature_type !== "metered") {
-        const { feature_type: _, ...changes } = body;
-        await client.updateEntitlement(apiKey, existing.id, changes);
-        synced = { ...synced, [id]: { id: existing.id, fingerprint } };
-        await save(synced);
-        continue;
-      }
-      if (existing) {
-        await deleteEntitlement(client, apiKey, existing.id);
+      const create = async () =>
+        (
+          await client.createEntitlement(apiKey, {
+            plan_id: planId,
+            feature_id: featureId,
+            ...body,
+          })
+        ).id;
+      /** Brings an entitlement Flexprice holds to `body`; returns the id that then holds it. */
+      const reconcile = async (entitlementId: string) => {
+        if (body.feature_type !== "metered") {
+          const { feature_type: _, ...changes } = body;
+          await client.updateEntitlement(apiKey, entitlementId, changes);
+          return entitlementId;
+        }
+        await deleteEntitlement(client, apiKey, entitlementId);
         const { [id]: _, ...rest } = synced;
         synced = rest;
         await save(synced);
+        return create();
+      };
+
+      let entitlementId: string;
+      if (existing) {
+        entitlementId = await reconcile(existing.id);
+      } else {
+        try {
+          entitlementId = await create();
+        } catch (error) {
+          // 409: Flexprice already holds this plan and feature (unique while published). An
+          // earlier create landed but its checkpoint didn't, or an adopted plan came with it.
+          if (!(error instanceof FlexpriceRejectedError && error.status === 409)) throw error;
+          const found = (await client.listPlanEntitlements(apiKey, planId)).find(
+            (e) => e.feature_id === featureId
+          );
+          if (!found) throw error;
+          entitlementId = await reconcile(found.id);
+        }
       }
-      const created = await client.createEntitlement(apiKey, {
-        plan_id: planId,
-        feature_id: featureId,
-        ...body,
-      });
-      synced = { ...synced, [id]: { id: created.id, fingerprint } };
+      synced = { ...synced, [id]: { id: entitlementId, fingerprint } };
       await save(synced);
     }
 

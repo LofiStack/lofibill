@@ -65,6 +65,7 @@ describe("PlanSyncer", () => {
     createEntitlement: vi.fn(),
     updateEntitlement: vi.fn(),
     deleteEntitlement: vi.fn(),
+    listPlanEntitlements: vi.fn(),
   };
   const flexpriceIdOf = vi.fn();
   const checkpoint = vi.fn();
@@ -300,6 +301,16 @@ describe("PlanSyncer", () => {
       );
       return entitlementFingerprint(body ?? {});
     };
+    const quotaBody = (limit: number) => ({
+      plan_id: "plan_1",
+      feature_id: "feat_quota",
+      feature_type: "metered",
+      is_enabled: true,
+      usage_limit: limit,
+      usage_reset_period: "MONTHLY",
+      is_soft_limit: false,
+    });
+    const conflict = () => new FlexpriceRejectedError("Flexprice responded 409", 409);
     const synced = (entitlements: Record<string, unknown>) => ({
       planId: "plan_1",
       priceId: "price_1",
@@ -451,10 +462,7 @@ describe("PlanSyncer", () => {
       const result = await syncer.sync(ctx("plan_1", meta));
       expect(order).toEqual(["delete", "create"]);
       expect(client.deleteEntitlement).toHaveBeenCalledWith("k", "ent_old");
-      expect(client.createEntitlement).toHaveBeenCalledWith(
-        "k",
-        expect.objectContaining({ feature_id: "feat_quota", usage_limit: 20 })
-      );
+      expect(client.createEntitlement).toHaveBeenCalledExactlyOnceWith("k", quotaBody(20));
       expect(client.updateEntitlement).not.toHaveBeenCalled();
       expect(result.meta.entitlements).toEqual({
         [QUOTA]: { id: "ent_new", fingerprint: fp("quota", 20) },
@@ -477,13 +485,82 @@ describe("PlanSyncer", () => {
       vi.clearAllMocks();
       client.createEntitlement.mockResolvedValue({ id: "ent_seats" });
       const result = await syncer.sync(ctx(saved.flexpriceId, saved.meta));
-      expect(client.createEntitlement).toHaveBeenCalledExactlyOnceWith(
-        "k",
-        expect.objectContaining({ feature_id: "feat_seats" })
-      );
+      expect(client.createEntitlement).toHaveBeenCalledExactlyOnceWith("k", {
+        plan_id: "plan_1",
+        feature_id: "feat_seats",
+        feature_type: "static",
+        is_enabled: true,
+        static_value: "10",
+      });
       expect(result.meta.entitlements).toEqual({
         [FLAG]: { id: "ent_flag", fingerprint: fp("flag") },
         [SEATS]: { id: "ent_seats", fingerprint: fp("capacity") },
+      });
+    });
+
+    describe("a create answered 409 (the entitlement exists, its id was never saved)", () => {
+      it("adopts a static one by updating it to the desired terms", async () => {
+        planService.findOne.mockResolvedValue(
+          plan({ features: [granted(SEATS, "capacity", { limit_value: 20 })] })
+        );
+        client.createEntitlement.mockRejectedValue(conflict());
+        client.listPlanEntitlements.mockResolvedValue([
+          { id: "ent_other", feature_id: "feat_flag" },
+          { id: "ent_orphan", feature_id: "feat_seats" },
+        ]);
+        const result = await syncer.sync(ctx("plan_1", synced({})));
+        expect(client.listPlanEntitlements).toHaveBeenCalledWith("k", "plan_1");
+        expect(client.updateEntitlement).toHaveBeenCalledExactlyOnceWith("k", "ent_orphan", {
+          is_enabled: true,
+          static_value: "20",
+        });
+        expect(client.deleteEntitlement).not.toHaveBeenCalled();
+        const expected = { [SEATS]: { id: "ent_orphan", fingerprint: fp("capacity", 20) } };
+        expect(result.meta.entitlements).toEqual(expected);
+        expect(lastSaved().meta.entitlements).toEqual(expected);
+      });
+
+      it("adopts a metered one by deleting and recreating it", async () => {
+        planService.findOne.mockResolvedValue(
+          plan({ features: [granted(QUOTA, "quota", { limit_value: 20 })] })
+        );
+        const order: string[] = [];
+        client.createEntitlement
+          .mockImplementationOnce(async () => {
+            order.push("create");
+            throw conflict();
+          })
+          .mockImplementationOnce(async () => {
+            order.push("create");
+            return { id: "ent_new" };
+          });
+        client.listPlanEntitlements.mockImplementation(async () => {
+          order.push("list");
+          return [{ id: "ent_orphan", feature_id: "feat_quota" }];
+        });
+        client.deleteEntitlement.mockImplementation(async () => {
+          order.push("delete");
+        });
+        const result = await syncer.sync(ctx("plan_1", synced({})));
+        expect(order).toEqual(["create", "list", "delete", "create"]);
+        expect(client.deleteEntitlement).toHaveBeenCalledExactlyOnceWith("k", "ent_orphan");
+        expect(client.createEntitlement).toHaveBeenNthCalledWith(2, "k", quotaBody(20));
+        expect(client.updateEntitlement).not.toHaveBeenCalled();
+        expect(result.meta.entitlements).toEqual({
+          [QUOTA]: { id: "ent_new", fingerprint: fp("quota", 20) },
+        });
+      });
+
+      it("rethrows the 409 when no entitlement of the plan has that feature", async () => {
+        planService.findOne.mockResolvedValue(plan({ features: [granted(SEATS, "capacity")] }));
+        const error = conflict();
+        client.createEntitlement.mockRejectedValue(error);
+        client.listPlanEntitlements.mockResolvedValue([
+          { id: "ent_other", feature_id: "feat_flag" },
+        ]);
+        await expect(syncer.sync(ctx("plan_1", synced({})))).rejects.toBe(error);
+        expect(client.updateEntitlement).not.toHaveBeenCalled();
+        expect(client.deleteEntitlement).not.toHaveBeenCalled();
       });
     });
   });
