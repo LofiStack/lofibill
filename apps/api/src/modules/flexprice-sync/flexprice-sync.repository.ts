@@ -220,6 +220,19 @@ export class FlexpriceSyncRepository {
       .executeTakeFirst();
   }
 
+  findById(
+    tenantId: string,
+    id: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<FlexpriceSync | undefined> {
+    return executor
+      .selectFrom("flexprice_sync")
+      .selectAll()
+      .where("tenant_id", "=", tenantId)
+      .where("id", "=", id)
+      .executeTakeFirst();
+  }
+
   /** Ordered by id (UUIDv7, so by creation time). `afterId` is the cursor. */
   listByTenant(
     tenantId: string,

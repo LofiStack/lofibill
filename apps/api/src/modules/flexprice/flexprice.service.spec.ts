@@ -1,0 +1,136 @@
+import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
+
+import { decryptSecret } from "@/crypto/secret-box.js";
+import type { FlexpriceSync } from "@/database/types/flexprice-sync.table.js";
+import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
+import type { TenantService } from "@/modules/tenant/tenant.service.js";
+
+import { FlexpriceService } from "./flexprice.service.js";
+
+const TENANT = "0197e0a8-0000-7000-8000-000000000001";
+const ROW = "0197e0a8-0000-7000-8000-0000000000aa";
+const KEY_B64 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const PLAIN = "fp_live_super_secret";
+const NOW = new Date("2026-12-07T10:00:00Z");
+
+const row = (overrides: Partial<FlexpriceSync> = {}): FlexpriceSync => ({
+  id: ROW,
+  tenant_id: TENANT,
+  entity_type: "plan",
+  entity_id: "0197e0a8-0000-7000-8000-0000000000bb",
+  flexprice_id: null,
+  status: "failed",
+  version: 3,
+  synced_version: 0,
+  attempts: 5,
+  last_error: "boom",
+  next_attempt_at: NOW,
+  locked_until: null,
+  meta: {},
+  synced_at: null,
+  created_at: NOW,
+  updated_at: NOW,
+  ...overrides,
+});
+
+describe("FlexpriceService", () => {
+  const tenantService = {
+    setFlexpriceKey: vi.fn(),
+    getFlexpriceKey: vi.fn(),
+    findOne: vi.fn(),
+  };
+  const repository = {
+    backfillTenant: vi.fn(),
+    retry: vi.fn(),
+    findById: vi.fn(),
+    listByTenant: vi.fn(),
+    countByStatus: vi.fn(),
+  };
+  const syncService = { dispatch: vi.fn() };
+  const build = (encryptionKey: string | undefined) =>
+    new FlexpriceService(
+      tenantService as unknown as TenantService,
+      repository as unknown as FlexpriceSyncRepository,
+      syncService as unknown as FlexpriceSyncService,
+      { get: () => encryptionKey } as unknown as ConfigService<never, true>
+    );
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tenantService.findOne.mockResolvedValue({ id: TENANT });
+  });
+
+  it("connect encrypts the key, stores ciphertext and backfills", async () => {
+    repository.backfillTenant.mockResolvedValue(7);
+    await expect(build(KEY_B64).connect(TENANT, PLAIN)).resolves.toEqual({ queued: 7 });
+    const [id, stored] = tenantService.setFlexpriceKey.mock.calls[0] as [string, string];
+    expect(id).toBe(TENANT);
+    expect(decryptSecret(stored, Buffer.from(KEY_B64, "base64"))).toBe(PLAIN);
+    expect(repository.backfillTenant).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("the stored value is never the plain key", async () => {
+    repository.backfillTenant.mockResolvedValue(0);
+    await build(KEY_B64).connect(TENANT, PLAIN);
+    const stored = tenantService.setFlexpriceKey.mock.calls[0]?.[1] as string;
+    expect(stored).not.toContain(PLAIN);
+  });
+
+  it("connect returns 404 for an unknown tenant and backfills nothing", async () => {
+    tenantService.setFlexpriceKey.mockRejectedValue(new NotFoundException("Tenant not found"));
+    await expect(build(KEY_B64).connect(TENANT, PLAIN)).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.backfillTenant).not.toHaveBeenCalled();
+  });
+
+  it("connect fails with 503, without the key, when no encryption key is configured", async () => {
+    const error = await build(undefined)
+      .connect(TENANT, PLAIN)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect(JSON.stringify((error as Error).message)).not.toContain(PLAIN);
+    expect(tenantService.setFlexpriceKey).not.toHaveBeenCalled();
+  });
+
+  it("status reports whether a key is stored, with the counts", async () => {
+    tenantService.getFlexpriceKey.mockResolvedValue("v1.x.y.z");
+    repository.countByStatus.mockResolvedValue({ pending: 1, synced: 2, failed: 3 });
+    await expect(build(KEY_B64).status(TENANT)).resolves.toEqual({
+      connected: true,
+      counts: { pending: 1, synced: 2, failed: 3 },
+    });
+    tenantService.getFlexpriceKey.mockResolvedValue(undefined);
+    expect((await build(KEY_B64).status(TENANT)).connected).toBe(false);
+  });
+
+  it("list returns a page with a cursor when more rows exist", async () => {
+    repository.listByTenant.mockResolvedValue([
+      row(),
+      row({ id: "0197e0a8-0000-7000-8000-0000000000ab" }),
+    ]);
+    const page = await build(KEY_B64).list(TENANT, { limit: 1, status: "failed" });
+    expect(repository.listByTenant).toHaveBeenCalledWith(TENANT, {
+      status: "failed",
+      afterId: undefined,
+      limit: 2,
+    });
+    expect(page.data).toHaveLength(1);
+    expect(page.next_cursor).toBe(ROW);
+  });
+
+  it("retry returns 404 for a synced row", async () => {
+    repository.retry.mockResolvedValue(false);
+    await expect(build(KEY_B64).retry(TENANT, ROW)).rejects.toBeInstanceOf(NotFoundException);
+    expect(syncService.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("retry dispatches the row at its current version", async () => {
+    repository.retry.mockResolvedValue(true);
+    repository.findById.mockResolvedValue(row({ status: "pending" }));
+    await build(KEY_B64).retry(TENANT, ROW);
+    expect(syncService.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ROW, version: 3 })
+    );
+  });
+});

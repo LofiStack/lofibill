@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   tenant: { read: ANY_STAFF, write: BILLING_WRITERS },
   account: { read: ANY_STAFF },
   feature: { read: ANY_STAFF, write: BILLING_WRITERS },
+  flexprice: { read: ANY_STAFF, write: BILLING_WRITERS },
   plan: { read: ANY_STAFF, write: BILLING_WRITERS },
   user: { read: ANY_STAFF, manage: ["SuperAdmin"] },
 } as const satisfies Record<string, Record<string, readonly UserRole[]>>;

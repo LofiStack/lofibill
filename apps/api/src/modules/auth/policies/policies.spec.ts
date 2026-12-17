@@ -2,7 +2,14 @@ import { type Action, can, PERMISSIONS, type Resource } from "@lofibill/contract
 
 import type { UserPublic, UserRole } from "@/database/types/user.table.js";
 
-import { AccountPolicy, FeaturePolicy, PlanPolicy, TenantPolicy, UserPolicy } from "./policies.js";
+import {
+  AccountPolicy,
+  FeaturePolicy,
+  FlexpricePolicy,
+  PlanPolicy,
+  TenantPolicy,
+  UserPolicy,
+} from "./policies.js";
 
 const as = (role: UserRole, status: UserPublic["status"] = "Active") =>
   ({ id: "u1", role, status }) as UserPublic;
@@ -15,6 +22,7 @@ const policies = {
   tenant: new TenantPolicy(),
   account: new AccountPolicy(),
   feature: new FeaturePolicy(),
+  flexprice: new FlexpricePolicy(),
   plan: new PlanPolicy(),
   user: new UserPolicy(),
 } satisfies Record<Resource, object>;
@@ -39,4 +47,16 @@ describe.each(Object.keys(policies) as Resource[])("%s policy", (resource) => {
       expect(policy[action]?.(as("SuperAdmin", "Suspended"))).toBe(false);
     }
   );
+});
+
+describe("flexprice policy", () => {
+  const policy = new FlexpricePolicy();
+
+  it("SuperAdmin and Admin write, every staff role reads", () => {
+    expect(policy.write(as("SuperAdmin"))).toBe(true);
+    expect(policy.write(as("Admin"))).toBe(true);
+    expect(policy.write(as("Viewer"))).toBe(false);
+    for (const role of ["SuperAdmin", "Admin", "Viewer"] as const)
+      expect(policy.read(as(role))).toBe(true);
+  });
 });

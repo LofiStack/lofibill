@@ -1,0 +1,103 @@
+import { Can } from "@nestjs/authorization";
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
+import {
+  ApiBadRequestResponse,
+  ApiCookieAuth,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from "@nestjs/swagger";
+
+import { FlexpricePolicy } from "@/modules/auth/policies/policies.js";
+
+import {
+  type FlexpriceStatus,
+  flexpriceStatusSchema,
+  type ListSyncQuery,
+  listSyncQuerySchema,
+  type SetFlexpriceKey,
+  type SyncListResponse,
+  setFlexpriceKeySchema,
+  syncIdParamSchema,
+  syncListResponseSchema,
+  tenantIdParamSchema,
+} from "./flexprice.dto.js";
+import { FlexpriceService } from "./flexprice.service.js";
+
+@ApiTags("flexprice")
+@ApiCookieAuth("session")
+@ApiUnauthorizedResponse({ description: "Not signed in" })
+@ApiForbiddenResponse({ description: "Your role may not do this" })
+@Controller("tenants/:tenantId/flexprice")
+export class FlexpriceController {
+  constructor(private readonly flexpriceService: FlexpriceService) {}
+
+  @Put("api-key")
+  @Can(FlexpricePolicy, "write")
+  @HttpCode(204)
+  @ApiOperation({
+    summary: "Connect a tenant to Flexprice",
+    description:
+      "Stores the tenant's Flexprice API key encrypted and queues everything the tenant already has for sync. The key is never returned. Safe to repeat to replace the key.",
+  })
+  @ApiNoContentResponse({ description: "Connected" })
+  @ApiBadRequestResponse({ description: "Invalid body or id" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  @ApiServiceUnavailableResponse({ description: "Key encryption is not configured" })
+  async connect(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
+    @Body({ schema: setFlexpriceKeySchema }) body: SetFlexpriceKey
+  ): Promise<void> {
+    await this.flexpriceService.connect(tenantId, body.api_key);
+  }
+
+  @Get()
+  @Can(FlexpricePolicy, "read")
+  @ApiOperation({ summary: "Whether the tenant is connected, and its sync counts" })
+  @ApiOkResponse({ standardSchema: flexpriceStatusSchema })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  status(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string
+  ): Promise<FlexpriceStatus> {
+    return this.flexpriceService.status(tenantId);
+  }
+
+  @Get("sync")
+  @Can(FlexpricePolicy, "read")
+  @ApiOperation({
+    summary: "List the tenant's sync records, oldest first, one page at a time",
+    description: "Filter by `status=failed` to see what needs a retry.",
+  })
+  @ApiOkResponse({ standardSchema: syncListResponseSchema })
+  @ApiBadRequestResponse({ description: "Invalid query or id" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  list(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
+    @Query({ schema: listSyncQuerySchema }) query: ListSyncQuery
+  ): Promise<SyncListResponse> {
+    return this.flexpriceService.list(tenantId, query);
+  }
+
+  @Post("sync/:id/retry")
+  @Can(FlexpricePolicy, "write")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Retry a failed sync record",
+    description: "Moves it back to pending and queues it now.",
+  })
+  @ApiOkResponse({ description: "Queued for another attempt" })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiNotFoundResponse({ description: "No such record, or it has not failed" })
+  retry(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string,
+    @Param("id", { schema: syncIdParamSchema }) id: string
+  ): Promise<void> {
+    return this.flexpriceService.retry(tenantId, id);
+  }
+}

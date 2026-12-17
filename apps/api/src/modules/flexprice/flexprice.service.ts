@@ -1,0 +1,78 @@
+import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+
+import type { Env } from "@/config/env.schema.js";
+import { encryptSecret } from "@/crypto/secret-box.js";
+import { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
+import { TenantService } from "@/modules/tenant/tenant.service.js";
+
+import {
+  type FlexpriceStatus,
+  type ListSyncQuery,
+  type SyncListResponse,
+  toSyncRecord,
+} from "./flexprice.dto.js";
+
+/** Staff-facing side of the Flexprice sync: connect a tenant, see its status, retry failed rows. */
+@Injectable()
+export class FlexpriceService {
+  private readonly encryptionKey: Buffer | undefined;
+
+  constructor(
+    private readonly tenantService: TenantService,
+    private readonly syncRepository: FlexpriceSyncRepository,
+    private readonly syncService: FlexpriceSyncService,
+    configService: ConfigService<Env, true>
+  ) {
+    const key = configService.get("FLEXPRICE_KEY_ENCRYPTION_KEY", { infer: true });
+    this.encryptionKey = key ? Buffer.from(key, "base64") : undefined;
+  }
+
+  /**
+   * Stores the tenant's Flexprice key encrypted, then queues a row for everything the tenant
+   * already has. The rows are `pending`, so the sweeper picks them up. Safe to repeat: it replaces
+   * the key and only creates the rows that are missing.
+   */
+  async connect(tenantId: string, apiKey: string): Promise<{ queued: number }> {
+    if (!this.encryptionKey) {
+      throw new ServiceUnavailableException("Flexprice key encryption is not configured");
+    }
+    await this.tenantService.setFlexpriceKey(tenantId, encryptSecret(apiKey, this.encryptionKey));
+    return { queued: await this.syncRepository.backfillTenant(tenantId) };
+  }
+
+  async status(tenantId: string): Promise<FlexpriceStatus> {
+    await this.tenantService.findOne(tenantId);
+    const [key, counts] = await Promise.all([
+      this.tenantService.getFlexpriceKey(tenantId),
+      this.syncRepository.countByStatus(tenantId),
+    ]);
+    return { connected: key !== undefined, counts };
+  }
+
+  async list(tenantId: string, query: ListSyncQuery): Promise<SyncListResponse> {
+    await this.tenantService.findOne(tenantId);
+    // One extra row tells us whether another page exists without a second count query.
+    const rows = await this.syncRepository.listByTenant(tenantId, {
+      status: query.status,
+      afterId: query.cursor,
+      limit: query.limit + 1,
+    });
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      data: page.map(toSyncRecord),
+      next_cursor: rows.length > query.limit && last ? last.id : null,
+    };
+  }
+
+  /** Only a `failed` row of this tenant can be retried. */
+  async retry(tenantId: string, id: string): Promise<void> {
+    if (!(await this.syncRepository.retry(tenantId, id))) {
+      throw new NotFoundException("No failed sync record");
+    }
+    const row = await this.syncRepository.findById(tenantId, id);
+    if (row) await this.syncService.dispatch(row);
+  }
+}

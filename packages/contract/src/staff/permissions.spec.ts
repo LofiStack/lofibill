@@ -12,6 +12,8 @@ describe("can", () => {
     ["account", "read", ["SuperAdmin", "Admin", "Viewer"]],
     ["feature", "read", ["SuperAdmin", "Admin", "Viewer"]],
     ["feature", "write", ["SuperAdmin", "Admin"]],
+    ["flexprice", "read", ["SuperAdmin", "Admin", "Viewer"]],
+    ["flexprice", "write", ["SuperAdmin", "Admin"]],
     ["plan", "read", ["SuperAdmin", "Admin", "Viewer"]],
     ["plan", "write", ["SuperAdmin", "Admin"]],
     ["user", "read", ["SuperAdmin", "Admin", "Viewer"]],

@@ -8,6 +8,7 @@ import { CredentialsService } from "./credentials.service.js";
 import {
   AccountPolicy,
   FeaturePolicy,
+  FlexpricePolicy,
   PlanPolicy,
   TenantPolicy,
   UserPolicy,
@@ -26,6 +27,7 @@ import { SessionAuth } from "./session-auth.provider.js";
     TenantPolicy,
     AccountPolicy,
     FeaturePolicy,
+    FlexpricePolicy,
     PlanPolicy,
     UserPolicy,
   ],

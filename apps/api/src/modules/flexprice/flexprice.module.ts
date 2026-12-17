@@ -8,6 +8,8 @@ import { PlanModule } from "@/modules/plan/plan.module.js";
 import { TenantModule } from "@/modules/tenant/tenant.module.js";
 
 import { FlexpriceClient } from "./flexprice.client.js";
+import { FlexpriceController } from "./flexprice.controller.js";
+import { FlexpriceService } from "./flexprice.service.js";
 import { FlexpriceSyncProcessor } from "./flexprice-sync.processor.js";
 import { FlexpriceSyncRunner } from "./flexprice-sync.runner.js";
 import { SYNCERS, type Syncer } from "./syncer.js";
@@ -17,7 +19,9 @@ import { PlanSyncer } from "./syncers/plan.syncer.js";
 
 @Module({
   imports: [AccountModule, FeatureModule, FlexpriceSyncModule, PlanModule, TenantModule],
+  controllers: [FlexpriceController],
   providers: [
+    FlexpriceService,
     FlexpriceClient,
     FlexpriceSyncRunner,
     FlexpriceSyncProcessor,
