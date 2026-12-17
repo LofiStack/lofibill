@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { Logger, NotFoundException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 
 import type { Env } from "@/config/env.schema.js";
@@ -220,13 +220,51 @@ describe("FlexpriceSyncRunner.run", () => {
     expect(repository.retryLater).not.toHaveBeenCalled();
   });
 
-  it("does not mark a parent dirty that already has a row", async () => {
+  it("defers 30s without marking dirty when the parent row is pending", async () => {
     const { runner, repository, syncer } = setup();
     syncer.sync.mockRejectedValue(new ParentNotSyncedError("feature", FEATURE_ID));
-    repository.findByEntity.mockResolvedValue(row({ entity_type: "feature" }));
+    repository.findByEntity.mockResolvedValue(row({ entity_type: "feature", status: "pending" }));
     await runner.run(SYNC_ID);
     expect(repository.markDirty).not.toHaveBeenCalled();
     expect(repository.deferWithoutAttempt).toHaveBeenCalledWith(SYNC_ID, later(30_000));
+    expect(repository.failPermanently).not.toHaveBeenCalled();
+  });
+
+  it("fails the child permanently when the parent row has failed", async () => {
+    const { runner, repository, syncer } = setup();
+    syncer.sync.mockRejectedValue(new ParentNotSyncedError("feature", FEATURE_ID));
+    repository.findByEntity.mockResolvedValue(row({ entity_type: "feature", status: "failed" }));
+    await runner.run(SYNC_ID);
+    expect(repository.failPermanently).toHaveBeenCalledWith(SYNC_ID, 3, "parent feature failed");
+    expect(repository.markDirty).not.toHaveBeenCalled();
+    expect(repository.deferWithoutAttempt).not.toHaveBeenCalled();
+    expect(repository.retryLater).not.toHaveBeenCalled();
+  });
+
+  it("lets an error recording success escape without recording a failure", async () => {
+    const { runner, repository, syncer } = setup();
+    syncer.sync.mockResolvedValue({ flexpriceId: "plan_1", meta: {} });
+    repository.complete.mockRejectedValue(new Error("connection terminated"));
+    await expect(runner.run(SYNC_ID)).rejects.toThrow("connection terminated");
+    expect(repository.retryLater).not.toHaveBeenCalled();
+    expect(repository.failPermanently).not.toHaveBeenCalled();
+  });
+
+  it("logs an unexpected error's name and stack frames but never its message", async () => {
+    const errorLog = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    try {
+      const { runner, repository, syncer } = setup();
+      syncer.sync.mockRejectedValue(new TypeError("token fragment fp_live_secret"));
+      await runner.run(SYNC_ID);
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "TypeError", stack: expect.stringContaining("    at ") }),
+        expect.any(String)
+      );
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain("fp_live_secret");
+      expect(JSON.stringify(repository.retryLater.mock.calls)).not.toContain("fp_live_secret");
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it("a second run while the lease is held does nothing", async () => {

@@ -13,7 +13,13 @@ import {
   FlexpriceRejectedError,
   FlexpriceTransientError,
 } from "./flexprice.errors.js";
-import { ParentNotSyncedError, SYNCERS, type Syncer, UnsupportedMappingError } from "./syncer.js";
+import {
+  ParentNotSyncedError,
+  SYNCERS,
+  type Syncer,
+  type SyncResult,
+  UnsupportedMappingError,
+} from "./syncer.js";
 
 const LEASE_SECONDS = 120;
 const NO_KEY_DELAY_MS = 5 * 60_000;
@@ -24,8 +30,9 @@ const MAX_ATTEMPTS = 12;
 
 /**
  * Pushes one `flexprice_sync` row to Flexprice: claims it, runs the entity type's syncer with the
- * tenant's key, and records the outcome against the claimed version. Never throws for an outcome;
- * only a failure to read or write the row itself escapes (the lease expires and the sweeper retries).
+ * tenant's key, and records the outcome against the claimed version. Only errors from the syncer
+ * become outcomes. Errors from claiming, reading the key or recording an outcome (`complete`
+ * included) escape: the job fails, the lease expires and the sweeper retries the row.
  */
 @Injectable()
 export class FlexpriceSyncRunner {
@@ -60,21 +67,23 @@ export class FlexpriceSyncRunner {
       return;
     }
 
+    let result: SyncResult;
     try {
       const syncer = this.syncers[row.entity_type];
       if (!syncer) throw new UnsupportedMappingError(`No syncer for ${row.entity_type}`);
-      const result = await syncer.sync({
+      result = await syncer.sync({
         row,
         apiKey: decryptSecret(encrypted, this.encryptionKey),
         client: this.client,
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,
       });
-      await this.repository.complete(row.id, version, result);
-      this.log(row, attempt, "synced");
     } catch (error) {
       await this.recordFailure(row, version, attempt, error);
+      return;
     }
+    await this.repository.complete(row.id, version, result);
+    this.log(row, attempt, "synced");
   }
 
   private async recordFailure(
@@ -84,9 +93,14 @@ export class FlexpriceSyncRunner {
     error: unknown
   ): Promise<void> {
     if (error instanceof ParentNotSyncedError) {
-      if (!(await this.repository.findByEntity(error.type, error.entityId))) {
-        await this.repository.markDirty(row.tenant_id, error.type, error.entityId);
+      const parent = await this.repository.findByEntity(error.type, error.entityId);
+      if (parent?.status === "failed") {
+        // Waiting would never end: the parent only moves again when staff retry or edit it.
+        await this.repository.failPermanently(row.id, version, `parent ${error.type} failed`);
+        this.log(row, attempt, "failed_parent");
+        return;
       }
+      if (!parent) await this.repository.markDirty(row.tenant_id, error.type, error.entityId);
       await this.repository.deferWithoutAttempt(row.id, this.after(PARENT_DELAY_MS));
       this.log(row, attempt, "deferred_parent");
       return;
@@ -106,6 +120,7 @@ export class FlexpriceSyncRunner {
     // Transient, or unexpected (a bug, a bad ciphertext): retried with backoff either way. An
     // unexpected error's message may carry anything, so only its name is stored.
     const transient = error instanceof FlexpriceTransientError;
+    if (!transient) this.logUnexpected(row, attempt, error);
     const message = transient
       ? error.message
       : `Unexpected error (${error instanceof Error ? error.name : "unknown"})`;
@@ -117,7 +132,7 @@ export class FlexpriceSyncRunner {
     const backoff = Math.min(BASE_BACKOFF_MS * 2 ** row.attempts, MAX_BACKOFF_MS);
     const delay = Math.max(backoff, (transient && error.retryAfterMs) || 0);
     await this.repository.retryLater(row.id, version, message, this.after(delay));
-    this.log(row, attempt, transient ? "retry" : "retry_unexpected_error");
+    this.log(row, attempt, "retry");
   }
 
   private after(ms: number): Date {
@@ -135,10 +150,34 @@ export class FlexpriceSyncRunner {
     };
     if (outcome === "synced" || outcome.startsWith("deferred")) {
       this.logger.log(fields, "Flexprice sync");
-    } else if (outcome === "retry_unexpected_error") {
-      this.logger.error(fields, "Flexprice sync hit an unexpected error");
     } else {
       this.logger.warn(fields, "Flexprice sync did not complete");
     }
+  }
+
+  /**
+   * The error's name and stack frames, never its message (or the stack's first line, which repeats
+   * it): a decrypt or driver error could carry fragments of a key or payload.
+   */
+  private logUnexpected(row: FlexpriceSync, attempt: number, error: unknown): void {
+    const frames =
+      error instanceof Error
+        ? (error.stack ?? "")
+            .split("\n")
+            .filter((line) => line.startsWith("    at "))
+            .join("\n")
+        : "";
+    this.logger.error(
+      {
+        tenant_id: row.tenant_id,
+        entity_type: row.entity_type,
+        entity_id: row.entity_id,
+        attempt,
+        outcome: "unexpected_error",
+        reason: error instanceof Error ? error.name : "unknown",
+        stack: frames,
+      },
+      "Flexprice sync hit an unexpected error"
+    );
   }
 }
