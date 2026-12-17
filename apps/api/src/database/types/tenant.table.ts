@@ -16,7 +16,7 @@ export interface TenantTable {
    * for tenants that predate the column.
    */
   sandbox_api_key_hash: string | null;
-  /** Encrypted (AES-256-GCM token) Flexprice API key. Null until set. Never leaves the repository by default. */
+  /** AES-256-GCM token of the Flexprice key. Null until set. Selected only by findFlexpriceKey. */
   flexprice_api_key_encrypted: string | null;
   created_at: Generated<Date>;
   /** Maintained by a database trigger on every update, so it can't be written. */
