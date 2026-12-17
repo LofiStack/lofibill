@@ -119,10 +119,14 @@ describe("FlexpriceSyncRunner.run", () => {
       throw new FlexpriceTransientError("boom");
     });
     await runner.run(SYNC_ID);
-    expect(repository.saveProgress).toHaveBeenCalledWith(SYNC_ID, 3, {
-      flexpriceId: "plan_1",
-      meta: { planId: "plan_1" },
-    });
+    // The lease is renewed for the same length claim took, so a progressing sync keeps it.
+    expect(repository.saveProgress).toHaveBeenCalledWith(
+      SYNC_ID,
+      3,
+      { flexpriceId: "plan_1", meta: { planId: "plan_1" } },
+      repository.claim.mock.calls[0]?.[1]
+    );
+    expect(repository.claim.mock.calls[0]?.[1]).toBeGreaterThan(0);
     expect(repository.retryLater).toHaveBeenCalled();
   });
 

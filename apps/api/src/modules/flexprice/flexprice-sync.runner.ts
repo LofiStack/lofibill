@@ -31,9 +31,11 @@ const MAX_ATTEMPTS = 12;
 
 /**
  * Pushes one `flexprice_sync` row to Flexprice: claims it, runs the entity type's syncer with the
- * tenant's key, and records the outcome against the claimed version. Only errors from the syncer
- * become outcomes. Errors from claiming, reading the key or recording an outcome (`complete`
- * included) escape: the job fails, the lease expires and the sweeper retries the row.
+ * tenant's key, and records the outcome against the claimed version. The lease lasts
+ * LEASE_SECONDS and every checkpoint renews it, so a sync that keeps writing to Flexprice keeps
+ * the row; only one stuck longer than a lease between checkpoints can lose it. Only errors from
+ * the syncer become outcomes. Errors from claiming, reading the key or recording an outcome
+ * (`complete` included) escape: the job fails, the lease expires and the sweeper retries the row.
  */
 @Injectable()
 export class FlexpriceSyncRunner {
@@ -79,7 +81,7 @@ export class FlexpriceSyncRunner {
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,
         checkpoint: async (progress) => {
-          if (!(await this.repository.saveProgress(row.id, version, progress))) {
+          if (!(await this.repository.saveProgress(row.id, version, progress, LEASE_SECONDS))) {
             throw new StaleSyncError();
           }
         },

@@ -49,6 +49,7 @@ export class FlexpriceSyncRepository {
   /**
    * Takes a lease on a pending row that has unsynced changes and is not leased by another worker.
    * One `UPDATE ... RETURNING`, so two workers can never both get the row.
+   * `saveProgress` renews the lease; see its note on lease tokens.
    */
   claim(
     id: string,
@@ -97,21 +98,29 @@ export class FlexpriceSyncRepository {
 
   /**
    * Records what a sync of `claimedVersion` already created in Flexprice, mid-sync, without
-   * touching its status or versions. Returns false, changing nothing, once `claimedVersion` (or a
-   * newer one) is synced: the caller is a stale worker whose lease expired and must stop.
+   * touching its status or versions, and renews the lease for `leaseSeconds`: a sync that keeps
+   * making progress (every Flexprice write is followed by a checkpoint) never loses its row to
+   * another worker. Returns false, changing nothing, once `claimedVersion` (or a newer one) is
+   * synced: the caller is a stale worker whose lease expired and must stop.
    *
-   * ponytail: two live workers on the same version can still interleave checkpoints before either
-   * completes (only after a lease expires mid-sync); closing that needs a lease token from `claim`.
+   * ponytail: without a lease token, a worker whose lease expired and was re-claimed by another
+   * on the same version can still checkpoint (and renew) before either completes. The upgrade is
+   * a token returned by `claim` and matched here and in the outcome methods.
    */
   async saveProgress(
     id: string,
     claimedVersion: number,
     progress: { flexpriceId: string; meta: Record<string, unknown> },
+    leaseSeconds: number,
     executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<boolean> {
     const result = await executor
       .updateTable("flexprice_sync")
-      .set({ flexprice_id: progress.flexpriceId, meta: progress.meta })
+      .set({
+        flexprice_id: progress.flexpriceId,
+        meta: progress.meta,
+        locked_until: sql<Date>`now() + make_interval(secs => ${leaseSeconds})`,
+      })
       .where("id", "=", id)
       .where("synced_version", "<", claimedVersion)
       .executeTakeFirst();

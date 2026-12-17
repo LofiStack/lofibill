@@ -89,7 +89,7 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     const row = await repository.markDirty(tenantId, "feature", featureId);
 
     await expect(
-      repository.saveProgress(row.id, 1, { flexpriceId: "fp_1", meta: { planId: "fp_1" } })
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_1", meta: { planId: "fp_1" } }, 60)
     ).resolves.toBe(true);
 
     const saved = await repository.findByEntity("feature", featureId);
@@ -109,13 +109,46 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     await repository.complete(row.id, 1, { flexpriceId: "fp_done", meta: { priceId: "p2" } });
 
     await expect(
-      repository.saveProgress(row.id, 1, { flexpriceId: "fp_stale", meta: { priceId: "p1" } })
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_stale", meta: { priceId: "p1" } }, 60)
     ).resolves.toBe(false);
 
     expect(await repository.findByEntity("feature", featureId)).toMatchObject({
       flexprice_id: "fp_done",
       meta: { priceId: "p2" },
     });
+  });
+
+  it("saveProgress renews the lease of a sync that is still making progress", async () => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+    await repository.claim(row.id, 60);
+    // Nearly expired: without renewal, another worker could claim it mid-sync.
+    await db
+      .updateTable("flexprice_sync")
+      .set({ locked_until: sql<Date>`now() + interval '1 second'` })
+      .where("id", "=", row.id)
+      .execute();
+
+    await expect(
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_1", meta: {} }, 120)
+    ).resolves.toBe(true);
+
+    const saved = await repository.findByEntity("feature", row.entity_id);
+    expect(saved?.locked_until?.getTime()).toBeGreaterThan(Date.now() + 100_000);
+    expect(await repository.claim(row.id, 60)).toBeUndefined();
+  });
+
+  it("saveProgress from a holder whose version is already synced renews nothing", async () => {
+    const tenantId = await createTenant();
+    const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));
+    await repository.claim(row.id, 60);
+    await repository.complete(row.id, 1, { flexpriceId: "fp_done", meta: {} });
+
+    await expect(
+      repository.saveProgress(row.id, 1, { flexpriceId: "fp_stale", meta: {} }, 120)
+    ).resolves.toBe(false);
+    const saved = await repository.findByEntity("feature", row.entity_id);
+    expect(saved).toMatchObject({ flexprice_id: "fp_done", locked_until: null });
   });
 
   it("claim returns the row once and then nothing until the lease expires", async () => {
