@@ -83,6 +83,23 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     });
   });
 
+  it("saveProgress stores the id and meta and leaves status and versions alone", async () => {
+    const tenantId = await createTenant();
+    const featureId = await createFeature(tenantId);
+    const row = await repository.markDirty(tenantId, "feature", featureId);
+
+    await repository.saveProgress(row.id, { flexpriceId: "fp_1", meta: { planId: "fp_1" } });
+
+    const saved = await repository.findByEntity("feature", featureId);
+    expect(saved).toMatchObject({
+      flexprice_id: "fp_1",
+      meta: { planId: "fp_1" },
+      status: "pending",
+      version: 1,
+      synced_version: 0,
+    });
+  });
+
   it("claim returns the row once and then nothing until the lease expires", async () => {
     const tenantId = await createTenant();
     const row = await repository.markDirty(tenantId, "feature", await createFeature(tenantId));

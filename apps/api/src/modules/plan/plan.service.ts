@@ -13,6 +13,7 @@ import { isUniqueViolation } from "@/database/errors.js";
 import type { Feature } from "@/database/types/feature.table.js";
 import type { Plan, PlanStatus } from "@/database/types/plan.table.js";
 import { FeatureService } from "@/modules/feature/feature.service.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import { type Entitlement, validateEntitlementTerms } from "./entitlement.js";
@@ -45,6 +46,7 @@ export class PlanService {
     private readonly planFeatureRepository: PlanFeatureRepository,
     private readonly featureService: FeatureService,
     private readonly tenantService: TenantService,
+    private readonly flexpriceSync: FlexpriceSyncService,
     private readonly databaseService: DatabaseService
   ) {}
 
@@ -54,7 +56,7 @@ export class PlanService {
     await this.tenantService.findOne(tenantId);
     const { features: entitlements, ...fields } = input;
     try {
-      return await this.databaseService.withTransaction(async (trx) => {
+      const { detail, sync } = await this.databaseService.withTransaction(async (trx) => {
         const features = await this.featuresToGrant(
           tenantId,
           entitlements.map((e) => e.feature_id),
@@ -84,8 +86,13 @@ export class PlanService {
           trx
         );
         const rows = await this.planFeatureRepository.listByPlan(tenantId, plan.id, trx);
-        return toPlanDetailResponse(plan, rows);
+        return {
+          detail: toPlanDetailResponse(plan, rows),
+          sync: await this.flexpriceSync.markDirty(tenantId, "plan", plan.id, trx),
+        };
       });
+      await this.flexpriceSync.dispatch(sync);
+      return detail;
     } catch (error) {
       if (isUniqueViolation(error, CODE_CONSTRAINT)) {
         throw new ConflictException(`A plan with code "${input.code}" already exists`);
@@ -124,13 +131,19 @@ export class PlanService {
   }
 
   async update(tenantId: string, id: string, changes: UpdatePlan): Promise<PlanDetailResponse> {
-    return this.databaseService.withTransaction(async (trx) => {
+    const { detail, sync } = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, id, trx);
       const plan = await this.planRepository.update(tenantId, id, changes, trx);
       if (!plan) throw new NotFoundException("Plan not found");
       const rows = await this.planFeatureRepository.listByPlan(tenantId, id, trx);
-      return toPlanDetailResponse(plan, rows);
+      return {
+        detail: toPlanDetailResponse(plan, rows),
+        // Every field UpdatePlan allows (name, description and the price terms) reaches Flexprice.
+        sync: await this.flexpriceSync.markDirty(tenantId, "plan", id, trx),
+      };
     });
+    await this.flexpriceSync.dispatch(sync);
+    return detail;
   }
 
   /** An archived plan can't take new subscriptions or be edited. Idempotent. */

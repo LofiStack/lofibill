@@ -77,6 +77,7 @@ export class FlexpriceSyncRunner {
         client: this.client,
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,
+        checkpoint: (progress) => this.repository.saveProgress(row.id, progress),
       });
     } catch (error) {
       await this.recordFailure(row, version, attempt, error);

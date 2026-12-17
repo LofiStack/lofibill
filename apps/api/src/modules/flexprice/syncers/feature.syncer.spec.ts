@@ -39,6 +39,7 @@ describe("FeatureSyncer", () => {
     apiKey: "k",
     client: client as unknown as FlexpriceClient,
     flexpriceIdOf: vi.fn(),
+    checkpoint: vi.fn(),
   });
 
   beforeEach(() => {

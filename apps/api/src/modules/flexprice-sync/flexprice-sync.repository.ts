@@ -96,6 +96,25 @@ export class FlexpriceSyncRepository {
   }
 
   /**
+   * Records what a sync already created in Flexprice, mid-sync, without touching its status or
+   * version: those facts hold whatever lofibill version is current.
+   *
+   * ponytail: unguarded, so a worker whose lease expired could overwrite a newer worker's meta;
+   * guard on the lease owner if leases ever expire in practice.
+   */
+  async saveProgress(
+    id: string,
+    progress: { flexpriceId: string; meta: Record<string, unknown> },
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<void> {
+    await executor
+      .updateTable("flexprice_sync")
+      .set({ flexprice_id: progress.flexpriceId, meta: progress.meta })
+      .where("id", "=", id)
+      .execute();
+  }
+
+  /**
    * Counts a failed attempt and puts the row off until `nextAttemptAt`. If the entity changed since
    * the claim (`version` moved past `claimedVersion`), the failure is for an old version: the row
    * stays as `markDirty` left it, unlocked and due now.

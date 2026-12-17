@@ -13,6 +13,7 @@ import { FlexpriceSyncRunner } from "./flexprice-sync.runner.js";
 import { SYNCERS, type Syncer } from "./syncer.js";
 import { AccountSyncer } from "./syncers/account.syncer.js";
 import { FeatureSyncer } from "./syncers/feature.syncer.js";
+import { PlanSyncer } from "./syncers/plan.syncer.js";
 
 @Module({
   imports: [AccountModule, FeatureModule, FlexpriceSyncModule, PlanModule, TenantModule],
@@ -22,17 +23,20 @@ import { FeatureSyncer } from "./syncers/feature.syncer.js";
     FlexpriceSyncProcessor,
     AccountSyncer,
     FeatureSyncer,
+    PlanSyncer,
     {
       provide: SYNCERS,
       // Register a syncer by adding its class to `providers` and `inject` and to the map below.
       // A type without one fails its rows with UnsupportedMappingError.
-      inject: [AccountSyncer, FeatureSyncer],
+      inject: [AccountSyncer, FeatureSyncer, PlanSyncer],
       useFactory: (
         account: AccountSyncer,
-        feature: FeatureSyncer
+        feature: FeatureSyncer,
+        plan: PlanSyncer
       ): Partial<Record<SyncEntityType, Syncer>> => ({
         account,
         feature,
+        plan,
       }),
     },
   ],

@@ -61,6 +61,7 @@ function setup(opts: { claimed?: FlexpriceSync; encryptedKey?: string } = {}) {
     failPermanently: vi.fn(),
     findByEntity: vi.fn(),
     markDirty: vi.fn(),
+    saveProgress: vi.fn(),
   };
   const tenantService = { getFlexpriceKey: vi.fn(async () => encryptedKey) };
   const client = {} as FlexpriceClient;
@@ -108,6 +109,20 @@ describe("FlexpriceSyncRunner.run", () => {
     await runner.run(SYNC_ID);
     expect(repository.findByEntity).toHaveBeenCalledWith("feature", FEATURE_ID);
     expect(repository.complete).toHaveBeenCalled();
+  });
+
+  it("gives syncers checkpoint, which saves progress on the claimed row", async () => {
+    const { runner, repository, syncer } = setup();
+    syncer.sync.mockImplementation(async (ctx) => {
+      await ctx.checkpoint({ flexpriceId: "plan_1", meta: { planId: "plan_1" } });
+      throw new FlexpriceTransientError("boom");
+    });
+    await runner.run(SYNC_ID);
+    expect(repository.saveProgress).toHaveBeenCalledWith(SYNC_ID, {
+      flexpriceId: "plan_1",
+      meta: { planId: "plan_1" },
+    });
+    expect(repository.retryLater).toHaveBeenCalled();
   });
 
   it("skips a row that claim returns nothing for", async () => {

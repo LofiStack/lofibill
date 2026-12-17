@@ -11,6 +11,11 @@ export interface SyncContext {
   client: FlexpriceClient;
   /** The Flexprice id of another entity, once it has been synced. */
   flexpriceIdOf(type: SyncEntityType, entityId: string): Promise<string | undefined>;
+  /**
+   * Saves what now exists in Flexprice before the sync finishes, so a retry after a later step
+   * fails reads it from `row`. `meta` replaces the row's meta.
+   */
+  checkpoint(progress: { flexpriceId: string; meta: Record<string, unknown> }): Promise<void>;
 }
 
 /** `meta` replaces the row's meta, so return all of it every time. */
