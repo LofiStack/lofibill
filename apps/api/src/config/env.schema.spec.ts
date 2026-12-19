@@ -134,4 +134,27 @@ describe("envSchema FLEXPRICE_*", () => {
     const env = { ...valid, FLEXPRICE_SYNC_ENABLED: "true", FLEXPRICE_KEY_ENCRYPTION_KEY: key };
     expect(envSchema.parse(env).FLEXPRICE_KEY_ENCRYPTION_KEY).toBe(key);
   });
+
+  it("defaults auto-provisioning off with a test-only email domain", () => {
+    expect(envSchema.parse(valid)).toMatchObject({
+      FLEXPRICE_AUTO_PROVISION: false,
+      FLEXPRICE_PROVISION_EMAIL_DOMAIN: "tenants.lofibill.test",
+    });
+  });
+
+  it("rejects FLEXPRICE_AUTO_PROVISION=true without sync enabled", () => {
+    const result = envSchema.safeParse({ ...valid, FLEXPRICE_AUTO_PROVISION: "true" });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["FLEXPRICE_AUTO_PROVISION"]);
+  });
+
+  it("accepts FLEXPRICE_AUTO_PROVISION=true with sync enabled and a key", () => {
+    const env = {
+      ...valid,
+      FLEXPRICE_SYNC_ENABLED: "true",
+      FLEXPRICE_AUTO_PROVISION: "true",
+      FLEXPRICE_KEY_ENCRYPTION_KEY: key,
+    };
+    expect(envSchema.parse(env).FLEXPRICE_AUTO_PROVISION).toBe(true);
+  });
 });
