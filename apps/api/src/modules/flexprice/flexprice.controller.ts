@@ -4,7 +4,6 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCookieAuth,
-  ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -60,12 +59,13 @@ export class FlexpriceController {
 
   @Post("provision")
   @Can(FlexpricePolicy, "write")
+  @HttpCode(200)
   @ApiOperation({
     summary: "Create the tenant's Flexprice tenant and API key",
     description:
       "Queues the creation of a Flexprice tenant and key for a tenant that has none. Tenants created while FLEXPRICE_AUTO_PROVISION is on get this automatically.",
   })
-  @ApiCreatedResponse({ standardSchema: flexpriceStatusSchema })
+  @ApiOkResponse({ standardSchema: flexpriceStatusSchema })
   @ApiBadRequestResponse({ description: "Invalid id" })
   @ApiNotFoundResponse({ description: "No such tenant" })
   @ApiConflictResponse({ description: "The tenant already has a Flexprice key" })

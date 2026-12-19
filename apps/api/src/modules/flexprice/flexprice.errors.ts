@@ -35,3 +35,11 @@ export class FlexpriceConflictError extends FlexpriceRejectedError {
     this.name = "FlexpriceConflictError";
   }
 }
+
+/** Another key operation (a sync run or a rotation) holds this tenant's lock. Try again later. */
+export class KeyLockBusyError extends Error {
+  constructor() {
+    super("Another Flexprice key operation is running for this tenant");
+    this.name = "KeyLockBusyError";
+  }
+}

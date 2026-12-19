@@ -1,4 +1,9 @@
-import { ConflictException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import {
+  BadGatewayException,
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 
 import { decryptSecret } from "@/crypto/secret-box.js";
@@ -8,7 +13,12 @@ import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sy
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import type { FlexpriceClient } from "./flexprice.client.js";
-import { FlexpriceAuthError, FlexpriceTransientError } from "./flexprice.errors.js";
+import {
+  FlexpriceAuthError,
+  FlexpriceRejectedError,
+  FlexpriceTransientError,
+  KeyLockBusyError,
+} from "./flexprice.errors.js";
 import { FlexpriceService } from "./flexprice.service.js";
 import { derivePassword } from "./provisioning.js";
 
@@ -41,6 +51,7 @@ const row = (overrides: Partial<FlexpriceSync> = {}): FlexpriceSync => ({
 describe("FlexpriceService", () => {
   const tenantService = {
     setFlexpriceKey: vi.fn(),
+    setFlexpriceKeyIfAbsent: vi.fn(),
     getFlexpriceKey: vi.fn(),
     findOne: vi.fn(),
   };
@@ -53,6 +64,9 @@ describe("FlexpriceService", () => {
     findById: vi.fn(),
     listByTenant: vi.fn(),
     countByStatus: vi.fn(),
+    findByEntity: vi.fn(),
+    clearKeyProvenance: vi.fn(),
+    withLock: vi.fn(),
   };
   const syncService = { dispatch: vi.fn(), markDirty: vi.fn() };
   const client = {
@@ -77,6 +91,10 @@ describe("FlexpriceService", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     tenantService.findOne.mockResolvedValue({ id: TENANT });
+    repository.withLock.mockImplementation(async (_key: string, fn: () => unknown) => ({
+      busy: false,
+      value: await fn(),
+    }));
   });
 
   it("connect encrypts the key, stores ciphertext and backfills", async () => {
@@ -92,7 +110,10 @@ describe("FlexpriceService", () => {
   it("saveKey stores ciphertext and requeues the tenant's rows without a tenant lookup", async () => {
     repository.backfillTenant.mockResolvedValue(1);
     repository.retryAllFailed.mockResolvedValue(2);
-    await expect(build(KEY_B64).saveKey(TENANT, PLAIN)).resolves.toEqual({ queued: 3 });
+    await expect(build(KEY_B64).saveKey(TENANT, PLAIN)).resolves.toEqual({
+      queued: 3,
+      saved: true,
+    });
     expect(tenantService.findOne).not.toHaveBeenCalled();
     const [, stored] = tenantService.setFlexpriceKey.mock.calls[0] as [string, string];
     expect(stored).not.toContain(PLAIN);
@@ -126,6 +147,49 @@ describe("FlexpriceService", () => {
       client.createApiKey.mockResolvedValue("sk_new");
       repository.backfillTenant.mockResolvedValue(0);
       repository.retryAllFailed.mockResolvedValue(0);
+      tenantService.setFlexpriceKey.mockResolvedValue(undefined);
+      repository.findByEntity.mockResolvedValue(
+        row({
+          entity_type: "tenant",
+          entity_id: TENANT,
+          status: "synced",
+          flexprice_id: "fp_ten",
+          meta: { environment_id: "env_dev" },
+        })
+      );
+    });
+
+    it("refuses a tenant whose stored key lofibill did not create (no provenance on its row)", async () => {
+      repository.findByEntity.mockResolvedValue(row({ entity_type: "tenant", meta: {} }));
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(ConflictException);
+      expect(client.login).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the provisioned login belongs to a different Flexprice tenant than the one synced", async () => {
+      client.login.mockResolvedValue({ token: "jwt", tenantId: "fp_other" });
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(ConflictException);
+      expect(client.createApiKey).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 when another key operation holds the tenant's lock", async () => {
+      repository.withLock.mockResolvedValue({ busy: true });
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(ConflictException);
+      expect(client.login).not.toHaveBeenCalled();
+    });
+
+    it("says the new key is saved when only revoking the old keys failed", async () => {
+      client.listApiKeys.mockRejectedValue(new FlexpriceTransientError("down"));
+      const error = await build(KEY_B64)
+        .rotateKey(TENANT)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      expect((error as Error).message).toContain("new key is saved");
+      expect(tenantService.setFlexpriceKey).toHaveBeenCalled();
+    });
+
+    it("answers 502, not 500, when Flexprice rejects a rotation call", async () => {
+      client.createApiKey.mockRejectedValue(new FlexpriceRejectedError("nope", 400));
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(BadGatewayException);
     });
 
     it("saves the new key first, then deletes the older lofibill keys and nothing else", async () => {
@@ -164,6 +228,23 @@ describe("FlexpriceService", () => {
       );
       expect(tenantService.setFlexpriceKey).not.toHaveBeenCalled();
     });
+  });
+
+  it("saveKey with ifAbsent stores nothing and requeues nothing when a key is already there", async () => {
+    tenantService.setFlexpriceKeyIfAbsent.mockResolvedValue(false);
+    await expect(build(KEY_B64).saveKey(TENANT, PLAIN, { ifAbsent: true })).resolves.toEqual({
+      queued: 0,
+      saved: false,
+    });
+    expect(tenantService.setFlexpriceKey).not.toHaveBeenCalled();
+    expect(repository.backfillTenant).not.toHaveBeenCalled();
+  });
+
+  it("connect drops the claim that the stored key came from a lofibill-provisioned tenant", async () => {
+    repository.backfillTenant.mockResolvedValue(0);
+    repository.retryAllFailed.mockResolvedValue(0);
+    await build(KEY_B64).connect(TENANT, PLAIN);
+    expect(repository.clearKeyProvenance).toHaveBeenCalledWith(TENANT);
   });
 
   it("connect also requeues failed rows and counts them in queued", async () => {

@@ -224,6 +224,33 @@ export class FlexpriceSyncRepository {
     );
   }
 
+  /**
+   * Runs `fn` while holding a Postgres advisory lock named `name`, so only one caller at a time
+   * (across processes) is inside. `{ busy: true }` when someone else holds it: nothing runs.
+   * The lock is held on one pooled connection for as long as `fn` runs.
+   */
+  withLock<T>(
+    name: string,
+    fn: () => Promise<T>
+  ): Promise<{ busy: true } | { busy: false; value: T }> {
+    return this.databaseService.withTransaction(async (trx) => {
+      const { rows } = await sql<{ ok: boolean }>`
+        select pg_try_advisory_xact_lock(hashtext(${name})) as ok`.execute(trx);
+      if (!rows[0]?.ok) return { busy: true as const };
+      return { busy: false as const, value: await fn() };
+    });
+  }
+
+  /** Forgets that the tenant's stored key came from the tenant syncer (staff pasted another). */
+  async clearKeyProvenance(tenantId: string): Promise<void> {
+    await this.databaseService.kysely
+      .updateTable("flexprice_sync")
+      .set({ meta: sql`meta - 'environment_id'` })
+      .where("entity_type", "=", "tenant")
+      .where("entity_id", "=", tenantId)
+      .execute();
+  }
+
   findByEntity(
     type: SyncEntityType,
     entityId: string,

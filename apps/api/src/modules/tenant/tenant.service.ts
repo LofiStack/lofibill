@@ -105,6 +105,11 @@ export class TenantService {
     }
   }
 
+  /** Takes ciphertext. False when the tenant already has a key, which is left as it is. */
+  setFlexpriceKeyIfAbsent(id: string, encrypted: string): Promise<boolean> {
+    return this.tenantRepository.setFlexpriceKeyIfAbsent(id, encrypted);
+  }
+
   /** The stored ciphertext, or undefined when none is set. */
   getFlexpriceKey(id: string): Promise<string | undefined> {
     return this.tenantRepository.findFlexpriceKey(id);

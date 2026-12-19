@@ -4,7 +4,12 @@ import { ConfigService } from "@nestjs/config";
 import type { Env } from "@/config/env.schema.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
-import { FlexpriceConflictError, FlexpriceRejectedError } from "../flexprice.errors.js";
+import {
+  FlexpriceConflictError,
+  FlexpriceRejectedError,
+  FlexpriceTransientError,
+  KeyLockBusyError,
+} from "../flexprice.errors.js";
 import { FlexpriceService } from "../flexprice.service.js";
 import { derivePassword, provisionEmail } from "../provisioning.js";
 import {
@@ -13,6 +18,9 @@ import {
   type SyncResult,
   UnsupportedMappingError,
 } from "../syncer.js";
+
+/** The `flexprice_id` of a tenant row whose key staff pasted: there is no Flexprice tenant of ours. */
+const EXISTING_KEY = "existing-key";
 
 /**
  * Creates the tenant's own Flexprice tenant (signup is public, so it needs no key), makes an API
@@ -34,14 +42,27 @@ export class TenantSyncer implements Syncer {
     this.emailDomain = configService.get("FLEXPRICE_PROVISION_EMAIL_DOMAIN", { infer: true });
   }
 
-  async sync({ row, client }: SyncContext): Promise<SyncResult> {
+  async sync(ctx: SyncContext): Promise<SyncResult> {
+    try {
+      return await this.flexpriceService.withKeyLock(ctx.row.entity_id, () => this.provision(ctx));
+    } catch (error) {
+      // A rotation (or another run) is in the middle of it: retry later, no attempt is wasted on it.
+      if (error instanceof KeyLockBusyError) throw new FlexpriceTransientError(error.message);
+      throw error;
+    }
+  }
+
+  private async provision({ row, client, checkpoint }: SyncContext): Promise<SyncResult> {
     const tenantId = row.entity_id;
     if (!this.encryptionKey) {
       throw new UnsupportedMappingError("Flexprice key encryption is not configured");
     }
-    // Staff pasted a key, or an earlier run finished: nothing to provision.
+    // A key is already stored: an earlier run saved it (then the row says which Flexprice tenant
+    // and environment it is for) or staff pasted one (then it is not claimed as lofibill's).
     if (await this.tenantService.getFlexpriceKey(tenantId)) {
-      return { flexpriceId: "existing-key", meta: {} };
+      return typeof row.meta.environment_id === "string"
+        ? { flexpriceId: row.flexprice_id ?? EXISTING_KEY, meta: row.meta }
+        : { flexpriceId: EXISTING_KEY, meta: {} };
     }
 
     const tenant = await this.tenantService.findOne(tenantId);
@@ -62,14 +83,20 @@ export class TenantSyncer implements Syncer {
     if (!environment)
       throw new FlexpriceRejectedError("The Flexprice tenant has no environment", 502);
 
-    // ponytail: a crash between this call and saveKey orphans one key per attempt; the name carries
-    // the attempt number so they can be told apart and deleted by hand.
+    // ponytail: a crash between this call and the save orphans one key per attempt, as does a
+    // paste that wins the race below; the name carries the attempt number and rotation deletes them.
     const apiKey = await client.createApiKey(
       session.token,
       environment.id,
       `lofibill-${row.attempts}`
     );
-    await this.flexpriceService.saveKey(tenantId, apiKey);
-    return { flexpriceId: session.tenantId, meta: { environment_id: environment.id } };
+    // Only if staff did not paste a key while this ran: a pasted key must not be replaced.
+    const { saved } = await this.flexpriceService.saveKey(tenantId, apiKey, { ifAbsent: true });
+    if (!saved) return { flexpriceId: EXISTING_KEY, meta: {} };
+
+    const result = { flexpriceId: session.tenantId, meta: { environment_id: environment.id } };
+    // Recorded now, so a crash before the row completes still leaves the key claimed as lofibill's.
+    await checkpoint(result);
+    return result;
   }
 }

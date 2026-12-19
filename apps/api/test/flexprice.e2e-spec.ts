@@ -8,6 +8,7 @@ import { AppModule } from "@/app.module.js";
 import { configureApp } from "@/configure-app.js";
 import { DatabaseService } from "@/database/database.service.js";
 import { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { TenantRepository } from "@/modules/tenant/tenant.repository.js";
 
 import { type Agent, cleanUpStaff, hasher, signInAs } from "./helpers/staff.js";
 
@@ -263,6 +264,24 @@ describe("flexprice sync routes (e2e, needs `pnpm api docker:up` and a migrated 
     const due = await app.get(FlexpriceSyncRepository).listDue(1000);
     const mine = due.filter((r) => r.tenant_id === tenantId).map((r) => r.entity_type);
     expect(mine).toEqual(["tenant"]);
+  });
+
+  it("setFlexpriceKeyIfAbsent stores a key once and refuses to replace it", async () => {
+    const tenantId = await createTenant();
+    const repository = app.get(TenantRepository);
+    expect(await repository.setFlexpriceKeyIfAbsent(tenantId, "v1.first")).toBe(true);
+    expect(await repository.setFlexpriceKeyIfAbsent(tenantId, "v1.second")).toBe(false);
+    expect(await repository.findFlexpriceKey(tenantId)).toBe("v1.first");
+  });
+
+  it("withLock lets one holder in at a time", async () => {
+    const repository = app.get(FlexpriceSyncRepository);
+    const key = `test-lock-${randomUUID()}`;
+    const inner = await repository.withLock(key, async () =>
+      repository.withLock(key, async () => 1)
+    );
+    expect(inner).toEqual({ busy: false, value: { busy: true } });
+    expect(await repository.withLock(key, async () => 2)).toEqual({ busy: false, value: 2 });
   });
 
   it("the api key never appears in any response body", () => {

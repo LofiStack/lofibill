@@ -276,7 +276,7 @@ describe("flexprice tenant provisioning (e2e, needs `pnpm api docker:up` and a m
         .returning("id")
         .executeTakeFirstOrThrow()
     ).id;
-    await admin.post(`/v1/tenants/${tenantId}/flexprice/provision`).expect(201);
+    await admin.post(`/v1/tenants/${tenantId}/flexprice/provision`).expect(200);
     await drain(tenantId);
     expect((await admin.get(`/v1/tenants/${tenantId}/flexprice`)).body.connected).toBe(true);
     await admin.post(`/v1/tenants/${tenantId}/flexprice/provision`).expect(409);

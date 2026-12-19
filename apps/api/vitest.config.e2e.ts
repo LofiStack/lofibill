@@ -17,6 +17,8 @@ export default defineConfig({
       // The test client talks plain HTTP, which a Secure cookie would not be sent over.
       SESSION_COOKIE_SECURE: "false",
       FLEXPRICE_SYNC_ENABLED: "false",
+      // Pinned like the line above: a developer's .env must not switch it on for the suite.
+      FLEXPRICE_AUTO_PROVISION: "false",
       // 32 bytes, base64. A fixed test key, not a secret.
       FLEXPRICE_KEY_ENCRYPTION_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
     },

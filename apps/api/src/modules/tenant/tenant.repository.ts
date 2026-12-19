@@ -66,6 +66,17 @@ export class TenantRepository {
     return result.numUpdatedRows > 0n;
   }
 
+  /** Stores ciphertext only when the tenant has no key yet. False when it has one (or no tenant). */
+  async setFlexpriceKeyIfAbsent(id: string, encrypted: string): Promise<boolean> {
+    const result = await this.databaseService.kysely
+      .updateTable("tenant")
+      .set({ flexprice_api_key_encrypted: encrypted })
+      .where("id", "=", id)
+      .where("flexprice_api_key_encrypted", "is", null)
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
+  }
+
   /** The stored ciphertext, or undefined when there is no tenant or no key. */
   async findFlexpriceKey(id: string): Promise<string | undefined> {
     const row = await this.databaseService.kysely
