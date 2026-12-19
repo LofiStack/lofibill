@@ -236,6 +236,20 @@ describe("flexprice sync routes (e2e, needs `pnpm api docker:up` and a migrated 
     expect(row).toEqual({ status: "pending", attempts: 0, last_error: null });
   });
 
+  it("accepts a tenant sync row", async () => {
+    const tenantId = await createTenant();
+    await db.kysely
+      .insertInto("flexprice_sync")
+      .values({ tenant_id: tenantId, entity_type: "tenant", entity_id: tenantId })
+      .execute();
+    const row = await db.kysely
+      .selectFrom("flexprice_sync")
+      .select("entity_type")
+      .where("entity_id", "=", tenantId)
+      .executeTakeFirstOrThrow();
+    expect(row.entity_type).toBe("tenant");
+  });
+
   it("the api key never appears in any response body", () => {
     expect(bodies.length).toBeGreaterThan(5);
     for (const body of bodies) expect(body).not.toContain(SECRET);

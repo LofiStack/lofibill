@@ -32,7 +32,7 @@ export type ResetPeriod = (typeof RESET_PERIODS)[number];
 export const ENFORCEMENTS = ["hard", "soft"] as const;
 export type Enforcement = (typeof ENFORCEMENTS)[number];
 
-export const SYNC_ENTITY_TYPES = ["account", "feature", "plan"] as const;
+export const SYNC_ENTITY_TYPES = ["account", "feature", "plan", "tenant"] as const;
 export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
 
 export const SYNC_STATUSES = ["pending", "synced", "failed"] as const;
