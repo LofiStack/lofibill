@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
 import type { Env } from "@/config/env.schema.js";
@@ -52,6 +57,19 @@ export class FlexpriceService {
     // Rows whose job ran while the tenant had no key were put off for minutes; don't wait that out.
     await this.syncRepository.makePendingDue(tenantId);
     return { queued: created + retried };
+  }
+
+  /**
+   * Queues the creation of the tenant's Flexprice tenant and key, for a tenant that has none (made
+   * before FLEXPRICE_AUTO_PROVISION, or whose provisioning failed for good). Safe to repeat.
+   */
+  async provision(tenantId: string): Promise<FlexpriceStatus> {
+    await this.tenantService.findOne(tenantId);
+    if (await this.tenantService.getFlexpriceKey(tenantId)) {
+      throw new ConflictException("The tenant is already connected to Flexprice");
+    }
+    await this.syncService.dispatch(await this.syncService.markDirty(tenantId, "tenant", tenantId));
+    return this.status(tenantId);
   }
 
   async status(tenantId: string): Promise<FlexpriceStatus> {

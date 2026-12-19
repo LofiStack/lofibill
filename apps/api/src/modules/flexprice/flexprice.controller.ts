@@ -2,7 +2,9 @@ import { Can } from "@nestjs/authorization";
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiCookieAuth,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -54,6 +56,23 @@ export class FlexpriceController {
     @Body({ schema: setFlexpriceKeySchema }) body: SetFlexpriceKey
   ): Promise<void> {
     await this.flexpriceService.connect(tenantId, body.api_key);
+  }
+
+  @Post("provision")
+  @Can(FlexpricePolicy, "write")
+  @ApiOperation({
+    summary: "Create the tenant's Flexprice tenant and API key",
+    description:
+      "Queues the creation of a Flexprice tenant and key for a tenant that has none. Tenants created while FLEXPRICE_AUTO_PROVISION is on get this automatically.",
+  })
+  @ApiCreatedResponse({ standardSchema: flexpriceStatusSchema })
+  @ApiBadRequestResponse({ description: "Invalid id" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  @ApiConflictResponse({ description: "The tenant already has a Flexprice key" })
+  provision(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string
+  ): Promise<FlexpriceStatus> {
+    return this.flexpriceService.provision(tenantId);
   }
 
   @Get()

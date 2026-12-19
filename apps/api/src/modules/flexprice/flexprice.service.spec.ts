@@ -1,4 +1,4 @@
-import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { ConflictException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 
 import { decryptSecret } from "@/crypto/secret-box.js";
@@ -51,7 +51,7 @@ describe("FlexpriceService", () => {
     listByTenant: vi.fn(),
     countByStatus: vi.fn(),
   };
-  const syncService = { dispatch: vi.fn() };
+  const syncService = { dispatch: vi.fn(), markDirty: vi.fn() };
   const build = (encryptionKey: string | undefined) =>
     new FlexpriceService(
       tenantService as unknown as TenantService,
@@ -83,6 +83,24 @@ describe("FlexpriceService", () => {
     const [, stored] = tenantService.setFlexpriceKey.mock.calls[0] as [string, string];
     expect(stored).not.toContain(PLAIN);
     expect(repository.makePendingDue).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("provision marks the tenant row dirty, dispatches it and returns the status", async () => {
+    tenantService.getFlexpriceKey.mockResolvedValue(undefined);
+    syncService.markDirty.mockResolvedValue(row({ entity_type: "tenant", entity_id: TENANT }));
+    repository.countByStatus.mockResolvedValue({ pending: 1, synced: 0, failed: 0 });
+    await expect(build(KEY_B64).provision(TENANT)).resolves.toEqual({
+      connected: false,
+      counts: { pending: 1, synced: 0, failed: 0 },
+    });
+    expect(syncService.markDirty).toHaveBeenCalledWith(TENANT, "tenant", TENANT);
+    expect(syncService.dispatch).toHaveBeenCalled();
+  });
+
+  it("provision refuses a tenant that already has a key", async () => {
+    tenantService.getFlexpriceKey.mockResolvedValue("v1.cipher");
+    await expect(build(KEY_B64).provision(TENANT)).rejects.toBeInstanceOf(ConflictException);
+    expect(syncService.markDirty).not.toHaveBeenCalled();
   });
 
   it("connect also requeues failed rows and counts them in queued", async () => {

@@ -1,6 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 
+import type { Env } from "@/config/env.schema.js";
+import { DatabaseService } from "@/database/database.service.js";
 import { isUniqueViolation } from "@/database/errors.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 
 import { generateApiKey, hashApiKey } from "./api-key.js";
 import {
@@ -20,18 +24,40 @@ const NAME_CONSTRAINT = "tenant_name_key";
 
 @Injectable()
 export class TenantService {
-  constructor(private readonly tenantRepository: TenantRepository) {}
+  private readonly autoProvision: boolean;
+
+  constructor(
+    private readonly tenantRepository: TenantRepository,
+    private readonly flexpriceSync: FlexpriceSyncService,
+    private readonly databaseService: DatabaseService,
+    configService: ConfigService<Env, true>
+  ) {
+    this.autoProvision = configService.get("FLEXPRICE_AUTO_PROVISION", { infer: true });
+  }
 
   /** Generates the tenant's live and sandbox API keys and stores only their hashes. The plain keys are returned this once. */
   async create({ name }: CreateTenant): Promise<TenantCreatedResponse> {
     const apiKey = generateApiKey("live");
     const sandboxApiKey = generateApiKey("sandbox");
     try {
-      const tenant = await this.tenantRepository.insert({
+      const row = {
         name,
         api_key_hash: hashApiKey(apiKey),
         sandbox_api_key_hash: hashApiKey(sandboxApiKey),
-      });
+      };
+      let tenant: Awaited<ReturnType<TenantRepository["insert"]>>;
+      if (this.autoProvision) {
+        // Flexprice is called by the worker, never in this transaction: only the sync row is saved.
+        const created = await this.databaseService.withTransaction(async (trx) => {
+          const inserted = await this.tenantRepository.insert(row, trx);
+          const sync = await this.flexpriceSync.markDirty(inserted.id, "tenant", inserted.id, trx);
+          return { inserted, sync };
+        });
+        tenant = created.inserted;
+        await this.flexpriceSync.dispatch(created.sync);
+      } else {
+        tenant = await this.tenantRepository.insert(row);
+      }
       return { ...toTenantResponse(tenant), api_key: apiKey, sandbox_api_key: sandboxApiKey };
     } catch (error) {
       if (isUniqueViolation(error, NAME_CONSTRAINT)) {

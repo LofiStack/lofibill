@@ -1,8 +1,11 @@
 import { DatabaseError } from "pg";
 
 import { ConflictException, NotFoundException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 
+import type { DatabaseService } from "@/database/database.service.js";
 import type { TenantPublic } from "@/database/types/tenant.table.js";
+import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 
 import { hashApiKey } from "./api-key.js";
 import { TenantRepository } from "./tenant.repository.js";
@@ -34,14 +37,60 @@ describe("TenantService", () => {
     setFlexpriceKey: vi.fn(),
     findFlexpriceKey: vi.fn(),
   };
-  const service = new TenantService(tenantRepository as unknown as TenantRepository);
+  const TRX = { trx: true };
+  const SYNC_ROW = { id: "sync-row" };
+  const flexpriceSync = { markDirty: vi.fn(), dispatch: vi.fn() };
+  const databaseService = {
+    withTransaction: vi.fn(async (fn: (trx: unknown) => unknown) => fn(TRX)),
+  };
+  const build = (autoProvision: boolean) =>
+    new TenantService(
+      tenantRepository as unknown as TenantRepository,
+      flexpriceSync as unknown as FlexpriceSyncService,
+      databaseService as unknown as DatabaseService,
+      { get: () => autoProvision } as unknown as ConfigService<never, true>
+    );
+  const service = build(false);
 
   beforeEach(() => {
     vi.clearAllMocks();
     tenantRepository.insert.mockResolvedValue(row());
+    flexpriceSync.markDirty.mockResolvedValue(SYNC_ROW);
+    databaseService.withTransaction.mockImplementation(async (fn) => fn(TRX));
+  });
+
+  describe("create with FLEXPRICE_AUTO_PROVISION on", () => {
+    it("inserts and marks the tenant row dirty in one transaction, then dispatches it", async () => {
+      const created = await build(true).create({ name: "Acme Inc." });
+      expect(tenantRepository.insert).toHaveBeenCalledWith(expect.anything(), TRX);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(ID, "tenant", ID, TRX);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(SYNC_ROW);
+      const order = [
+        databaseService.withTransaction.mock.invocationCallOrder[0],
+        flexpriceSync.dispatch.mock.invocationCallOrder[0],
+      ];
+      expect(order[0]).toBeLessThan(order[1] ?? 0);
+      expect(created.api_key).toMatch(/^lb_/);
+    });
+
+    it("leaves no sync row behind when the name is taken", async () => {
+      tenantRepository.insert.mockRejectedValue(duplicateName());
+      await expect(build(true).create({ name: "Acme Inc." })).rejects.toBeInstanceOf(
+        ConflictException
+      );
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   describe("create", () => {
+    it("does not touch the sync when auto-provisioning is off", async () => {
+      await service.create({ name: "Acme Inc." });
+      expect(databaseService.withTransaction).not.toHaveBeenCalled();
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
     it("stores only the hashes of the generated live and sandbox keys", async () => {
       const created = await service.create({ name: "Acme Inc." });
 
