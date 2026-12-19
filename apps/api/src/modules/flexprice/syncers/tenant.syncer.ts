@@ -1,5 +1,3 @@
-import { createHmac } from "node:crypto";
-
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
@@ -8,22 +6,13 @@ import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import { FlexpriceConflictError, FlexpriceRejectedError } from "../flexprice.errors.js";
 import { FlexpriceService } from "../flexprice.service.js";
+import { derivePassword, provisionEmail } from "../provisioning.js";
 import {
   type SyncContext,
   type Syncer,
   type SyncResult,
   UnsupportedMappingError,
 } from "../syncer.js";
-
-/**
- * The Flexprice login password of a tenant lofibill provisioned. Derived, not stored, so a retry
- * after a crash can log in again. It depends on the key encryption key: losing that key loses both.
- */
-export function derivePassword(encryptionKey: Buffer, tenantId: string): string {
-  return createHmac("sha256", encryptionKey)
-    .update(`flexprice-tenant-password:${tenantId}`)
-    .digest("base64url");
-}
 
 /**
  * Creates the tenant's own Flexprice tenant (signup is public, so it needs no key), makes an API
@@ -57,7 +46,7 @@ export class TenantSyncer implements Syncer {
 
     const tenant = await this.tenantService.findOne(tenantId);
     const credentials = {
-      email: `tenant-${tenantId}@${this.emailDomain}`,
+      email: provisionEmail(tenantId, this.emailDomain),
       password: derivePassword(this.encryptionKey, tenantId),
     };
     let session: { token: string; tenantId: string };

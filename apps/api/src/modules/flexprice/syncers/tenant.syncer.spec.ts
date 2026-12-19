@@ -6,8 +6,9 @@ import type { TenantService } from "@/modules/tenant/tenant.service.js";
 import type { FlexpriceClient } from "../flexprice.client.js";
 import { FlexpriceConflictError, FlexpriceRejectedError } from "../flexprice.errors.js";
 import type { FlexpriceService } from "../flexprice.service.js";
+import { derivePassword } from "../provisioning.js";
 import type { SyncContext } from "../syncer.js";
-import { derivePassword, TenantSyncer } from "./tenant.syncer.js";
+import { TenantSyncer } from "./tenant.syncer.js";
 
 const TENANT = "0197e0a8-0000-7000-8000-000000000001";
 const KEY = Buffer.alloc(32, 7);

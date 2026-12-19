@@ -12,24 +12,30 @@ import { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync
 import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
+import { FlexpriceClient } from "./flexprice.client.js";
 import {
   type FlexpriceStatus,
   type ListSyncQuery,
   type SyncListResponse,
   toSyncRecord,
 } from "./flexprice.dto.js";
+import { FlexpriceAuthError, FlexpriceTransientError } from "./flexprice.errors.js";
+import { derivePassword, provisionEmail } from "./provisioning.js";
 
 /** Staff-facing side of the Flexprice sync: connect a tenant, see its status, retry failed rows. */
 @Injectable()
 export class FlexpriceService {
   private readonly encryptionKey: Buffer | undefined;
+  private readonly emailDomain: string;
 
   constructor(
     private readonly tenantService: TenantService,
     private readonly syncRepository: FlexpriceSyncRepository,
     private readonly syncService: FlexpriceSyncService,
+    private readonly client: FlexpriceClient,
     configService: ConfigService<Env, true>
   ) {
+    this.emailDomain = configService.get("FLEXPRICE_PROVISION_EMAIL_DOMAIN", { infer: true });
     const key = configService.get("FLEXPRICE_KEY_ENCRYPTION_KEY", { infer: true });
     this.encryptionKey = key ? Buffer.from(key, "base64") : undefined;
   }
@@ -70,6 +76,47 @@ export class FlexpriceService {
     }
     await this.syncService.dispatch(await this.syncService.markDirty(tenantId, "tenant", tenantId));
     return this.status(tenantId);
+  }
+
+  /**
+   * Replaces the key of a tenant lofibill provisioned: logs in with its derived password, makes a
+   * new key, saves it, and only then deletes the older `lofibill-*` keys, so syncing never has a
+   * gap. A tenant whose key staff pasted has no known login: 409.
+   */
+  async rotateKey(tenantId: string): Promise<void> {
+    await this.tenantService.findOne(tenantId);
+    if (!this.encryptionKey) {
+      throw new ServiceUnavailableException("Flexprice key encryption is not configured");
+    }
+    const credentials = {
+      email: provisionEmail(tenantId, this.emailDomain),
+      password: derivePassword(this.encryptionKey, tenantId),
+    };
+    try {
+      const { token } = await this.client.login(credentials);
+      const environments = await this.client.listEnvironments(token);
+      const environment = environments.find((e) => e.type === "development") ?? environments[0];
+      if (!environment) throw new ConflictException("The Flexprice tenant has no environment");
+
+      const name = `lofibill-rotated-${new Date().toISOString()}`;
+      await this.saveKey(tenantId, await this.client.createApiKey(token, environment.id, name));
+      const keys = await this.client.listApiKeys(token, environment.id);
+      for (const key of keys) {
+        if (key.name.startsWith("lofibill-") && key.name !== name) {
+          await this.client.deleteApiKey(token, environment.id, key.id);
+        }
+      }
+    } catch (error) {
+      if (error instanceof FlexpriceAuthError) {
+        throw new ConflictException(
+          "The tenant was not provisioned by lofibill: no login to rotate with"
+        );
+      }
+      if (error instanceof FlexpriceTransientError) {
+        throw new ServiceUnavailableException("Flexprice is unavailable, the old key is unchanged");
+      }
+      throw error;
+    }
   }
 
   async status(tenantId: string): Promise<FlexpriceStatus> {

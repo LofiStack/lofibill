@@ -7,7 +7,10 @@ import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice
 import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
+import type { FlexpriceClient } from "./flexprice.client.js";
+import { FlexpriceAuthError, FlexpriceTransientError } from "./flexprice.errors.js";
 import { FlexpriceService } from "./flexprice.service.js";
+import { derivePassword } from "./provisioning.js";
 
 const TENANT = "0197e0a8-0000-7000-8000-000000000001";
 const ROW = "0197e0a8-0000-7000-8000-0000000000aa";
@@ -52,12 +55,23 @@ describe("FlexpriceService", () => {
     countByStatus: vi.fn(),
   };
   const syncService = { dispatch: vi.fn(), markDirty: vi.fn() };
+  const client = {
+    login: vi.fn(),
+    listEnvironments: vi.fn(),
+    createApiKey: vi.fn(),
+    listApiKeys: vi.fn(),
+    deleteApiKey: vi.fn(),
+  };
   const build = (encryptionKey: string | undefined) =>
     new FlexpriceService(
       tenantService as unknown as TenantService,
       repository as unknown as FlexpriceSyncRepository,
       syncService as unknown as FlexpriceSyncService,
-      { get: () => encryptionKey } as unknown as ConfigService<never, true>
+      client as unknown as FlexpriceClient,
+      {
+        get: (name: string) =>
+          name === "FLEXPRICE_PROVISION_EMAIL_DOMAIN" ? "tenants.test" : encryptionKey,
+      } as unknown as ConfigService<never, true>
     );
 
   beforeEach(() => {
@@ -101,6 +115,55 @@ describe("FlexpriceService", () => {
     tenantService.getFlexpriceKey.mockResolvedValue("v1.cipher");
     await expect(build(KEY_B64).provision(TENANT)).rejects.toBeInstanceOf(ConflictException);
     expect(syncService.markDirty).not.toHaveBeenCalled();
+  });
+
+  describe("rotateKey", () => {
+    beforeEach(() => {
+      client.login.mockResolvedValue({ token: "jwt", tenantId: "fp_ten" });
+      client.listEnvironments.mockResolvedValue([
+        { id: "env_dev", name: "S", type: "development" },
+      ]);
+      client.createApiKey.mockResolvedValue("sk_new");
+      repository.backfillTenant.mockResolvedValue(0);
+      repository.retryAllFailed.mockResolvedValue(0);
+    });
+
+    it("saves the new key first, then deletes the older lofibill keys and nothing else", async () => {
+      client.listApiKeys.mockImplementation(async () => [
+        { id: "k_old", name: "lofibill-0" },
+        { id: "k_new", name: client.createApiKey.mock.calls[0]?.[2] },
+        { id: "k_other", name: "someone-elses" },
+      ]);
+      await build(KEY_B64).rotateKey(TENANT);
+      expect(client.login).toHaveBeenCalledWith({
+        email: `tenant-${TENANT}@tenants.test`,
+        password: derivePassword(Buffer.from(KEY_B64, "base64"), TENANT),
+      });
+      expect(client.createApiKey).toHaveBeenCalledWith(
+        "jwt",
+        "env_dev",
+        expect.stringMatching(/^lofibill-rotated-/)
+      );
+      expect(client.deleteApiKey).toHaveBeenCalledTimes(1);
+      expect(client.deleteApiKey).toHaveBeenCalledWith("jwt", "env_dev", "k_old");
+      expect(tenantService.setFlexpriceKey.mock.invocationCallOrder[0]).toBeLessThan(
+        client.deleteApiKey.mock.invocationCallOrder[0] ?? 0
+      );
+    });
+
+    it("answers 409 when the tenant was not provisioned by lofibill (login is refused)", async () => {
+      client.login.mockRejectedValue(new FlexpriceAuthError("bad credentials"));
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(ConflictException);
+      expect(client.createApiKey).not.toHaveBeenCalled();
+    });
+
+    it("answers 503 and keeps the old key when Flexprice is down", async () => {
+      client.login.mockRejectedValue(new FlexpriceTransientError("down"));
+      await expect(build(KEY_B64).rotateKey(TENANT)).rejects.toBeInstanceOf(
+        ServiceUnavailableException
+      );
+      expect(tenantService.setFlexpriceKey).not.toHaveBeenCalled();
+    });
   });
 
   it("connect also requeues failed rows and counts them in queued", async () => {

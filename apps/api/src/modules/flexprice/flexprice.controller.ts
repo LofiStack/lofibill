@@ -75,6 +75,24 @@ export class FlexpriceController {
     return this.flexpriceService.provision(tenantId);
   }
 
+  @Post("rotate-key")
+  @Can(FlexpricePolicy, "write")
+  @HttpCode(204)
+  @ApiOperation({
+    summary: "Replace the tenant's Flexprice API key",
+    description:
+      "Only for tenants lofibill created in Flexprice. Makes a new key, stores it, then revokes the older lofibill keys. The key is never returned.",
+  })
+  @ApiNoContentResponse({ description: "Rotated" })
+  @ApiNotFoundResponse({ description: "No such tenant" })
+  @ApiConflictResponse({ description: "The tenant was not provisioned by lofibill" })
+  @ApiServiceUnavailableResponse({ description: "Flexprice is unavailable or encryption is off" })
+  async rotateKey(
+    @Param("tenantId", { schema: tenantIdParamSchema }) tenantId: string
+  ): Promise<void> {
+    await this.flexpriceService.rotateKey(tenantId);
+  }
+
   @Get()
   @Can(FlexpricePolicy, "read")
   @ApiOperation({ summary: "Whether the tenant is connected, and its sync counts" })

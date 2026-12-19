@@ -24,6 +24,9 @@ const sessionSchema = z.object({ token: z.string(), tenant_id: z.string() });
 const environmentsSchema = z.object({
   environments: z.array(z.object({ id: z.string(), name: z.string(), type: z.string() })),
 });
+const apiKeyListSchema = z.object({
+  items: z.array(z.object({ id: z.string(), name: z.string() })).nullish(),
+});
 const apiKeyCreatedSchema = z.object({ api_key: z.string().min(1) });
 const planEntitlementsSchema = z.object({
   items: z.array(z.object({ id: z.string(), feature_id: z.string() })).nullish(),
@@ -259,6 +262,28 @@ export class FlexpriceClient {
     // Not transient: a retry would mint another key while the first one is lost.
     if (!parsed.success) throw new FlexpriceRejectedError("Flexprice returned no api_key", 502);
     return parsed.data.api_key;
+  }
+
+  async listApiKeys(token: string, environmentId: string) {
+    const body = await this.request(null, "GET", "/secrets/api/keys", undefined, {
+      headers: { authorization: `Bearer ${token}`, "x-environment-id": environmentId },
+    });
+    const { items } = this.parseOrTransient(apiKeyListSchema, body);
+    return (items ?? []).map(({ id, name }) => ({ id, name }));
+  }
+
+  /** Revokes the key for good. Flexprice answers 204 with no body. */
+  async deleteApiKey(token: string, environmentId: string, keyId: string): Promise<void> {
+    await this.request(
+      null,
+      "DELETE",
+      `/secrets/api/keys/${encodeURIComponent(keyId)}`,
+      undefined,
+      {
+        parse: false,
+        headers: { authorization: `Bearer ${token}`, "x-environment-id": environmentId },
+      }
+    );
   }
 
   private session(body: unknown) {

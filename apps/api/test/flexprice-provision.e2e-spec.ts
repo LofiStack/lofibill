@@ -33,6 +33,7 @@ function startFakeFlexprice() {
   const requests: Recorded[] = [];
   const accounts = new Map<string, { password: string; tenantId: string }>(); // by email
   const mintedKeys = new Set<string>();
+  const keyMeta = new Map<string, { key: string; name: string }>(); // by key id
   const features = new Map<string, { id: string; lookup_key: string }[]>(); // by api key
   let counter = 0;
   const state = { failKeyCreation: 0 };
@@ -83,8 +84,23 @@ function startFakeFlexprice() {
         return reply(res, 503, { message: "try later" });
       }
       const key = `sk_${randomUUID()}`;
+      const id = `s_${++counter}`;
       mintedKeys.add(key);
-      return reply(res, 201, { secret: { id: `s_${++counter}` }, api_key: key });
+      keyMeta.set(id, { key, name: body.name });
+      return reply(res, 201, { secret: { id }, api_key: key });
+    }
+    if (route === "GET /secrets/api/keys" && bearer) {
+      const items = [...keyMeta].map(([id, { name }]) => ({ id, name }));
+      return reply(res, 200, { items, pagination: {} });
+    }
+    let match: RegExpMatchArray | null;
+    if (bearer && (match = route.match(/^DELETE \/secrets\/api\/keys\/(.+)$/))) {
+      const meta = keyMeta.get(match[1] as string);
+      if (!meta) return reply(res, 404, { code: "not_found" });
+      mintedKeys.delete(meta.key);
+      keyMeta.delete(match[1] as string);
+      res.writeHead(204);
+      return res.end();
     }
 
     // Everything below is an API-key call.
@@ -265,5 +281,51 @@ describe("flexprice tenant provisioning (e2e, needs `pnpm api docker:up` and a m
     expect((await admin.get(`/v1/tenants/${tenantId}/flexprice`)).body.connected).toBe(true);
     await admin.post(`/v1/tenants/${tenantId}/flexprice/provision`).expect(409);
     await admin.post(`/v1/tenants/${randomUUID()}/flexprice/provision`).expect(404);
+  });
+
+  it("rotate-key swaps in a new working key and revokes the old one, with syncing still working", async () => {
+    const tenantId = (await createTenant().expect(201)).body.id as string;
+    await drain(tenantId);
+    const storedKey = async () =>
+      decryptSecret(
+        (
+          await db.kysely
+            .selectFrom("tenant")
+            .select("flexprice_api_key_encrypted")
+            .where("id", "=", tenantId)
+            .executeTakeFirstOrThrow()
+        ).flexprice_api_key_encrypted as string,
+        ENCRYPTION_KEY
+      );
+    const oldKey = await storedKey();
+
+    await admin.post(`/v1/tenants/${tenantId}/flexprice/rotate-key`).expect(204);
+
+    const newKey = await storedKey();
+    expect(newKey).not.toBe(oldKey);
+    expect(fake.mintedKeys.has(newKey)).toBe(true);
+    expect(fake.mintedKeys.has(oldKey)).toBe(false);
+    await admin
+      .post(`/v1/tenants/${tenantId}/features`)
+      .send({ key: "after_rotation", name: "After", type: "flag" })
+      .expect(201);
+    await drain(tenantId);
+    expect((await admin.get(`/v1/tenants/${tenantId}/flexprice`)).body.counts.failed).toBe(0);
+    expect(fake.requests.some((r) => r.path === "/features" && r.apiKey === newKey)).toBe(true);
+  });
+
+  it("rotate-key refuses a tenant whose key staff pasted by hand", async () => {
+    const tenantId = (
+      await db.kysely
+        .insertInto("tenant")
+        .values({ name: `${PREFIX}${randomUUID()}`, api_key_hash: randomUUID() })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await admin
+      .put(`/v1/tenants/${tenantId}/flexprice/api-key`)
+      .send({ api_key: "sk_pasted" })
+      .expect(204);
+    await admin.post(`/v1/tenants/${tenantId}/flexprice/rotate-key`).expect(409);
   });
 });

@@ -326,4 +326,29 @@ describe("FlexpriceClient provisioning calls", () => {
       FlexpriceRejectedError
     );
   });
+
+  it("listApiKeys sends the bearer token and environment and returns id and name", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({ items: [{ id: "s1", name: "lofibill-0", type: "private_key" }], pagination: {} })
+    );
+    await expect(client.listApiKeys("jwt1", "env_1")).resolves.toEqual([
+      { id: "s1", name: "lofibill-0" },
+    ]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/secrets/api/keys");
+    expect(init.method).toBe("GET");
+    expect(init.headers).toMatchObject({
+      authorization: "Bearer jwt1",
+      "x-environment-id": "env_1",
+    });
+  });
+
+  it("deleteApiKey sends DELETE for the key id and accepts an empty 204", async () => {
+    const { client, fetchMock } = setup(() => new Response(null, { status: 204 }));
+    await expect(client.deleteApiKey("jwt1", "env_1", "s 1")).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/secrets/api/keys/s%201");
+    expect(init.method).toBe("DELETE");
+    expect(init.headers).toMatchObject({ "x-environment-id": "env_1" });
+  });
 });
