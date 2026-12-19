@@ -15,6 +15,7 @@ const check =
 const tenant = check("tenant");
 const account = check("account");
 const feature = check("feature");
+const flexprice = check("flexprice");
 const plan = check("plan");
 const user = check("user");
 
@@ -42,6 +43,16 @@ export class FeaturePolicy {
   }
   write(u: UserPublic | null): boolean {
     return feature(u, "write");
+  }
+}
+
+@Policy()
+export class FlexpricePolicy {
+  read(u: UserPublic | null): boolean {
+    return flexprice(u, "read");
+  }
+  write(u: UserPublic | null): boolean {
+    return flexprice(u, "write");
   }
 }
 

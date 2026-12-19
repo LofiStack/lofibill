@@ -1,9 +1,14 @@
+import type { Queue } from "bullmq";
 import { DatabaseError } from "pg";
 
 import { ConflictException, NotFoundException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 
+import type { Env } from "@/config/env.schema.js";
 import type { DatabaseService } from "@/database/database.service.js";
 import type { Account } from "@/database/types/account.table.js";
+import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import type { AccountRepository } from "./account.repository.js";
@@ -44,9 +49,12 @@ describe("AccountService", () => {
   };
   const tenantService = { findOne: vi.fn() };
   const db = { withTransaction: vi.fn((fn: (trx: unknown) => Promise<unknown>) => fn(trx)) };
+  const flexpriceSync = { markDirty: vi.fn(), dispatch: vi.fn() };
+  const syncRow = { id: "sync-1", version: 1 };
   const service = new AccountService(
     accountRepository as unknown as AccountRepository,
     tenantService as unknown as TenantService,
+    flexpriceSync as unknown as FlexpriceSyncService,
     db as unknown as DatabaseService
   );
 
@@ -57,6 +65,8 @@ describe("AccountService", () => {
     accountRepository.insert.mockResolvedValue(row());
     accountRepository.update.mockResolvedValue(row());
     accountRepository.findByIdForUpdate.mockResolvedValue(row());
+    flexpriceSync.markDirty.mockResolvedValue(syncRow);
+    flexpriceSync.dispatch.mockResolvedValue(undefined);
   });
 
   describe("create", () => {
@@ -68,9 +78,59 @@ describe("AccountService", () => {
       });
 
       expect(accountRepository.insert).toHaveBeenCalledWith(
-        expect.objectContaining({ tenant_id: TENANT, email: "ada@example.com" })
+        expect.objectContaining({ tenant_id: TENANT, email: "ada@example.com" }),
+        trx
       );
       expect(created).toMatchObject({ id: ID, tenant_id: TENANT, closed_at: null });
+    });
+
+    it("marks dirty atomically and dispatches after commit", async () => {
+      const order: string[] = [];
+      db.withTransaction.mockImplementation(async (fn: (trx: unknown) => Promise<unknown>) => {
+        const result = await fn(trx);
+        order.push("commit");
+        return result;
+      });
+      flexpriceSync.dispatch.mockImplementation(async () => {
+        order.push("dispatch");
+      });
+      await service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" });
+
+      expect(accountRepository.insert).toHaveBeenCalledWith(
+        expect.objectContaining({ tenant_id: TENANT }),
+        trx
+      );
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "account", ID, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["commit", "dispatch"]);
+    });
+
+    it("does not dispatch when the insert fails", async () => {
+      accountRepository.insert.mockRejectedValue(duplicateEmail());
+      await expect(
+        service.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("a failing dispatch does not fail the request", async () => {
+      // A real FlexpriceSyncService whose queue rejects: dispatch must swallow it.
+      const queue = { add: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) };
+      const real = new FlexpriceSyncService(
+        { markDirty: vi.fn().mockResolvedValue(syncRow) } as unknown as FlexpriceSyncRepository,
+        queue as unknown as Queue,
+        { get: () => true } as unknown as ConfigService<Env, true>
+      );
+      const failing = new AccountService(
+        accountRepository as unknown as AccountRepository,
+        tenantService as unknown as TenantService,
+        real,
+        db as unknown as DatabaseService
+      );
+      await expect(
+        failing.create(TENANT, { name: "Ada", email: "a@b.co", currency: "USD" })
+      ).resolves.toMatchObject({ id: ID });
+      expect(queue.add).toHaveBeenCalled();
     });
 
     it("404s for an unknown tenant without touching the database", async () => {
@@ -137,6 +197,34 @@ describe("AccountService", () => {
       expect(updated.name).toBe("New");
     });
 
+    it("marks dirty in the transaction and dispatches after it", async () => {
+      await service.update(TENANT, ID, { country: "GB" });
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "account", ID, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+    });
+
+    it.each([{ name: "x" }, { email: "a@b.co" }, { country: "GB" }, { time_zone: "UTC" }])(
+      "marks dirty for a synced field %j",
+      async (changes) => {
+        await service.update(TENANT, ID, changes);
+        expect(flexpriceSync.markDirty).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it("does not mark dirty when no synced field changes", async () => {
+      await service.update(TENANT, ID, {});
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("does not dispatch when the update fails", async () => {
+      accountRepository.update.mockRejectedValue(duplicateEmail());
+      await expect(service.update(TENANT, ID, { email: "a@b.co" })).rejects.toBeInstanceOf(
+        ConflictException
+      );
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
     it("404s for an unknown account", async () => {
       accountRepository.findByIdForUpdate.mockResolvedValue(undefined);
       await expect(service.update(TENANT, ID, { name: "x" })).rejects.toBeInstanceOf(
@@ -170,9 +258,18 @@ describe("AccountService", () => {
       );
     });
 
+    it("does not mark dirty or dispatch", async () => {
+      await service.close(TENANT, ID);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
     it("does nothing for an account that is already closed", async () => {
       accountRepository.findByIdForUpdate.mockResolvedValue(row({ closed_at: new Date() }));
       await service.close(TENANT, ID);
+      expect(accountRepository.update).not.toHaveBeenCalled();
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
     });
 
     it("404s for an unknown account", async () => {

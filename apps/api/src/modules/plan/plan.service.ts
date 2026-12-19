@@ -13,6 +13,7 @@ import { isUniqueViolation } from "@/database/errors.js";
 import type { Feature } from "@/database/types/feature.table.js";
 import type { Plan, PlanStatus } from "@/database/types/plan.table.js";
 import { FeatureService } from "@/modules/feature/feature.service.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import { type Entitlement, validateEntitlementTerms } from "./entitlement.js";
@@ -45,6 +46,7 @@ export class PlanService {
     private readonly planFeatureRepository: PlanFeatureRepository,
     private readonly featureService: FeatureService,
     private readonly tenantService: TenantService,
+    private readonly flexpriceSync: FlexpriceSyncService,
     private readonly databaseService: DatabaseService
   ) {}
 
@@ -54,7 +56,7 @@ export class PlanService {
     await this.tenantService.findOne(tenantId);
     const { features: entitlements, ...fields } = input;
     try {
-      return await this.databaseService.withTransaction(async (trx) => {
+      const { detail, sync } = await this.databaseService.withTransaction(async (trx) => {
         const features = await this.featuresToGrant(
           tenantId,
           entitlements.map((e) => e.feature_id),
@@ -84,8 +86,13 @@ export class PlanService {
           trx
         );
         const rows = await this.planFeatureRepository.listByPlan(tenantId, plan.id, trx);
-        return toPlanDetailResponse(plan, rows);
+        return {
+          detail: toPlanDetailResponse(plan, rows),
+          sync: await this.flexpriceSync.markDirty(tenantId, "plan", plan.id, trx),
+        };
       });
+      await this.flexpriceSync.dispatch(sync);
+      return detail;
     } catch (error) {
       if (isUniqueViolation(error, CODE_CONSTRAINT)) {
         throw new ConflictException(`A plan with code "${input.code}" already exists`);
@@ -124,13 +131,19 @@ export class PlanService {
   }
 
   async update(tenantId: string, id: string, changes: UpdatePlan): Promise<PlanDetailResponse> {
-    return this.databaseService.withTransaction(async (trx) => {
+    const { detail, sync } = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, id, trx);
       const plan = await this.planRepository.update(tenantId, id, changes, trx);
       if (!plan) throw new NotFoundException("Plan not found");
       const rows = await this.planFeatureRepository.listByPlan(tenantId, id, trx);
-      return toPlanDetailResponse(plan, rows);
+      return {
+        detail: toPlanDetailResponse(plan, rows),
+        // Every field UpdatePlan allows (name, description and the price terms) reaches Flexprice.
+        sync: await this.flexpriceSync.markDirty(tenantId, "plan", id, trx),
+      };
     });
+    await this.flexpriceSync.dispatch(sync);
+    return detail;
   }
 
   /** An archived plan can't take new subscriptions or be edited. Idempotent. */
@@ -152,7 +165,7 @@ export class PlanService {
     featureId: string,
     terms: EntitlementTermsInput
   ): Promise<PlanEntitlementResponse> {
-    return this.databaseService.withTransaction(async (trx) => {
+    const { entitlement, sync } = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, planId, trx);
       const [feature] = await this.featureService.findForGrant(tenantId, [featureId], trx);
       if (!feature) throw new NotFoundException("Feature not found");
@@ -165,24 +178,33 @@ export class PlanService {
         { ...terms, tenant_id: tenantId, plan_id: planId, feature_id: featureId },
         trx
       );
-      return toPlanEntitlementResponse({
-        ...row,
-        key: feature.key,
-        name: feature.name,
-        type: feature.type,
-      });
+      return {
+        entitlement: toPlanEntitlementResponse({
+          ...row,
+          key: feature.key,
+          name: feature.name,
+          type: feature.type,
+        }),
+        sync: await this.flexpriceSync.markDirty(tenantId, "plan", planId, trx),
+      };
     });
+    await this.flexpriceSync.dispatch(sync);
+    return entitlement;
   }
 
   /** Removes the entitlement, so the plan no longer includes the feature. Idempotent. */
   async removeEntitlement(tenantId: string, planId: string, featureId: string): Promise<void> {
-    await this.databaseService.withTransaction(async (trx) => {
+    const sync = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, planId, trx);
       const removed = await this.planFeatureRepository.delete(tenantId, planId, featureId, trx);
-      if (!removed && !(await this.featureService.exists(tenantId, featureId))) {
+      if (removed) return this.flexpriceSync.markDirty(tenantId, "plan", planId, trx);
+      if (!(await this.featureService.exists(tenantId, featureId))) {
         throw new NotFoundException("Feature not found");
       }
+      return undefined;
     });
+    // Nothing removed, nothing for Flexprice to learn.
+    if (sync) await this.flexpriceSync.dispatch(sync);
   }
 
   /**

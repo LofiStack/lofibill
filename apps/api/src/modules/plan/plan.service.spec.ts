@@ -1,11 +1,16 @@
+import type { Queue } from "bullmq";
 import { DatabaseError } from "pg";
 
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 
+import type { Env } from "@/config/env.schema.js";
 import type { DatabaseService } from "@/database/database.service.js";
 import type { Feature } from "@/database/types/feature.table.js";
 import type { Plan } from "@/database/types/plan.table.js";
 import type { FeatureService } from "@/modules/feature/feature.service.js";
+import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import type { CreatePlan } from "./plan.dto.js";
@@ -115,11 +120,14 @@ describe("PlanService", () => {
   const featureService = { findForGrant: vi.fn(), exists: vi.fn() };
   const tenantService = { findOne: vi.fn() };
   const db = { withTransaction: vi.fn() };
+  const flexpriceSync = { markDirty: vi.fn(), dispatch: vi.fn() };
+  const syncRow = { id: "sync-1", version: 1 };
   const service = new PlanService(
     planRepository as unknown as PlanRepository,
     planFeatureRepository as unknown as PlanFeatureRepository,
     featureService as unknown as FeatureService,
     tenantService as unknown as TenantService,
+    flexpriceSync as unknown as FlexpriceSyncService,
     db as unknown as DatabaseService
   );
 
@@ -131,9 +139,120 @@ describe("PlanService", () => {
     planRepository.findById.mockResolvedValue(plan());
     planRepository.findByIdForUpdate.mockResolvedValue(plan());
     planFeatureRepository.listByPlan.mockResolvedValue([]);
+    flexpriceSync.markDirty.mockResolvedValue(syncRow);
+    flexpriceSync.dispatch.mockResolvedValue(undefined);
     featureService.findForGrant.mockImplementation(async (_tenantId: string, ids: string[]) =>
       [feature(), flag].filter((f) => ids.includes(f.id))
     );
+  });
+
+  describe("flexprice sync", () => {
+    const trackOrder = () => {
+      const order: string[] = [];
+      flexpriceSync.markDirty.mockImplementation(async () => {
+        order.push("markDirty");
+        return syncRow;
+      });
+      db.withTransaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => {
+        const result = await fn(trx);
+        order.push("commit");
+        return result;
+      });
+      flexpriceSync.dispatch.mockImplementation(async () => {
+        order.push("dispatch");
+      });
+      return order;
+    };
+
+    it("create and update mark dirty in the transaction and dispatch after it", async () => {
+      const order = trackOrder();
+      await service.create(TENANT, input());
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+
+      order.length = 0;
+      vi.clearAllMocks();
+      planRepository.update.mockResolvedValue(plan({ amount: 3900 }));
+      await service.update(TENANT, PLAN, { amount: 3900 });
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("upsertEntitlement marks the plan dirty", async () => {
+      const order = trackOrder();
+      planFeatureRepository.upsert.mockResolvedValue(entitlementRow());
+      await service.upsertEntitlement(TENANT, PLAN, QUOTA, quotaTerms);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("removeEntitlement marks the plan dirty when it removed one", async () => {
+      const order = trackOrder();
+      planFeatureRepository.delete.mockResolvedValue(true);
+      await service.removeEntitlement(TENANT, PLAN, QUOTA);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "plan", PLAN, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("removeEntitlement of a missing entitlement does not", async () => {
+      planFeatureRepository.delete.mockResolvedValue(false);
+      featureService.exists.mockResolvedValue(true);
+      await service.removeEntitlement(TENANT, PLAN, QUOTA);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("an invalid upsertEntitlement does not mark or dispatch", async () => {
+      await expect(
+        service.upsertEntitlement(TENANT, PLAN, QUOTA, { ...quotaTerms, enforcement: null })
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("a failed update does not dispatch", async () => {
+      planRepository.update.mockResolvedValue(undefined);
+      await expect(service.update(TENANT, PLAN, { name: "X" })).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("archive does not", async () => {
+      planRepository.update.mockResolvedValue(plan({ status: "Archived", archived_at: NOW }));
+      await service.archive(TENANT, PLAN);
+      planRepository.findByIdForUpdate.mockResolvedValue(
+        plan({ status: "Archived", archived_at: NOW })
+      );
+      planRepository.update.mockResolvedValue(plan());
+      await service.unarchive(TENANT, PLAN);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("a failing dispatch does not fail the request", async () => {
+      // A real FlexpriceSyncService whose queue rejects: dispatch must swallow it.
+      const queue = { add: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) };
+      const real = new FlexpriceSyncService(
+        { markDirty: vi.fn().mockResolvedValue(syncRow) } as unknown as FlexpriceSyncRepository,
+        queue as unknown as Queue,
+        { get: () => true } as unknown as ConfigService<Env, true>
+      );
+      const failing = new PlanService(
+        planRepository as unknown as PlanRepository,
+        planFeatureRepository as unknown as PlanFeatureRepository,
+        featureService as unknown as FeatureService,
+        tenantService as unknown as TenantService,
+        real,
+        db as unknown as DatabaseService
+      );
+      await expect(failing.create(TENANT, input())).resolves.toMatchObject({ id: PLAN });
+      expect(queue.add).toHaveBeenCalled();
+    });
   });
 
   describe("create", () => {
