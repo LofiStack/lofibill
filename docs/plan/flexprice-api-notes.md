@@ -170,6 +170,16 @@ Follow-ups:
 - `last_error` keeps Flexprice's error message verbatim, and staff see it through `GET /v1/tenants/:tenantId/flexprice/sync`. If Flexprice echoes input (an email, a name) in a message, that personal data is stored and shown. Trim or map messages if that proves true.
 - A crash after `createPrice` returns but before its checkpoint leaves an unrecorded price, and the retry creates a second one. Give the price a deterministic `lookup_key` and check `GET /prices/lookup/{lookup_key}` before creating to close it.
 
+## Tenant provisioning
+
+Source: `internal/ee/service/auth.go`, `onboarding.go`, `secret.go`, `internal/api/router.go:181-182,698-708`. Checked live against the local self-hosted Flexprice (built-in email/password auth); not against a hosted one.
+
+- No `POST /tenants`. `POST /v1/auth/signup` (public) `{email, password (min 8), tenant_name?}` creates the tenant, a `super_admin` user and one `development` environment ("Sandbox"), and answers 200 `{token, user_id, tenant_id}` with no environment id. A taken email answers 409 `already_exists`; then `POST /v1/auth/login` `{email, password}` returns the same shape.
+- `GET /v1/environments` with `Authorization: Bearer <token>` lists the environments.
+- `POST /v1/secrets/api/keys` with the bearer token and `X-Environment-ID` `{name, type: "private_key"}` answers 201 `{secret: {id, name, ...}, api_key: "sk_..."}`. The plain key is shown once; only a hash is stored. `GET /v1/secrets/api/keys` lists keys (`{items: [{id, name, ...}]}`) and `DELETE /v1/secrets/api/keys/{id}` revokes one (204).
+- No tenant delete endpoint: test runs leave tenants behind. Tenant names are not unique; emails are.
+- Not covered: a Supabase-backed Flexprice needs a verified token in signup; a hosted one may disable signup or rate-limit it.
+
 ## Rate limits
 
 Source: `internal/errors/errors.go` (`ErrTooManyRequests` maps to 429 `too_many_requests`); `internal/httpclient/logging.go` reads `Retry-After` on responses from other providers. A search of the source found **no inbound rate limiter** and no code that sets a `Retry-After` header. UNVERIFIED against a live tenant; the hosted service may sit behind a gateway that limits.
