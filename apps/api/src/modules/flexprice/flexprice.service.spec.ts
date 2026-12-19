@@ -75,6 +75,16 @@ describe("FlexpriceService", () => {
     expect(repository.backfillTenant).toHaveBeenCalledWith(TENANT);
   });
 
+  it("saveKey stores ciphertext and requeues the tenant's rows without a tenant lookup", async () => {
+    repository.backfillTenant.mockResolvedValue(1);
+    repository.retryAllFailed.mockResolvedValue(2);
+    await expect(build(KEY_B64).saveKey(TENANT, PLAIN)).resolves.toEqual({ queued: 3 });
+    expect(tenantService.findOne).not.toHaveBeenCalled();
+    const [, stored] = tenantService.setFlexpriceKey.mock.calls[0] as [string, string];
+    expect(stored).not.toContain(PLAIN);
+    expect(repository.makePendingDue).toHaveBeenCalledWith(TENANT);
+  });
+
   it("connect also requeues failed rows and counts them in queued", async () => {
     repository.backfillTenant.mockResolvedValue(2);
     repository.retryAllFailed.mockResolvedValue(3);

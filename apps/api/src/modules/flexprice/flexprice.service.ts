@@ -29,14 +29,19 @@ export class FlexpriceService {
     this.encryptionKey = key ? Buffer.from(key, "base64") : undefined;
   }
 
+  /** Staff paste a key: 404 for an unknown tenant, then the same save as an automatic connect. */
+  async connect(tenantId: string, apiKey: string): Promise<{ queued: number }> {
+    await this.tenantService.findOne(tenantId); // 404 before anything else
+    return this.saveKey(tenantId, apiKey);
+  }
+
   /**
    * Stores the tenant's Flexprice key encrypted, then queues a row for everything the tenant
    * already has. The rows are `pending`, so the sweeper picks them up. Safe to repeat: it replaces
    * the key, creates the rows that are missing, moves failed rows back to pending and makes
-   * pending rows due now.
+   * pending rows due now. Used by `connect` and by the tenant syncer once it has a key.
    */
-  async connect(tenantId: string, apiKey: string): Promise<{ queued: number }> {
-    await this.tenantService.findOne(tenantId); // 404 before anything else
+  async saveKey(tenantId: string, apiKey: string): Promise<{ queued: number }> {
     if (!this.encryptionKey) {
       throw new ServiceUnavailableException("Flexprice key encryption is not configured");
     }
