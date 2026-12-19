@@ -27,3 +27,11 @@ export class FlexpriceRejectedError extends Error {
     this.name = "FlexpriceRejectedError";
   }
 }
+
+/** 409: the thing already exists (a signup with an email that is taken). Permanent. */
+export class FlexpriceConflictError extends FlexpriceRejectedError {
+  constructor(message: string) {
+    super(message, 409);
+    this.name = "FlexpriceConflictError";
+  }
+}

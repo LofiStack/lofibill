@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { FlexpriceClient } from "./flexprice.client.js";
 import {
   FlexpriceAuthError,
+  FlexpriceConflictError,
   FlexpriceRejectedError,
   FlexpriceTransientError,
 } from "./flexprice.errors.js";
@@ -254,5 +255,75 @@ describe("FlexpriceClient edge cases", () => {
     await expect(client.findCustomer(KEY, "c")).rejects.toBeInstanceOf(FlexpriceRejectedError);
     const auth = setup(() => json({ message: "x" }, { status: 401 })).client;
     await expect(auth.findCustomer(KEY, "c")).rejects.toBeInstanceOf(FlexpriceAuthError);
+  });
+});
+
+describe("FlexpriceClient provisioning calls", () => {
+  const credentials = { email: "t@x.test", password: "pw-12345678" };
+
+  it("signup posts to /auth/signup without x-api-key and returns the token and tenant id", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({ token: "jwt1", user_id: "u1", tenant_id: "ten1" })
+    );
+    await expect(client.signup({ ...credentials, tenantName: "Acme" })).resolves.toEqual({
+      token: "jwt1",
+      tenantId: "ten1",
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/auth/signup");
+    expect(init.method).toBe("POST");
+    expect(init.headers).not.toHaveProperty("x-api-key");
+    expect(JSON.parse(init.body as string)).toEqual({
+      email: "t@x.test",
+      password: "pw-12345678",
+      tenant_name: "Acme",
+    });
+  });
+
+  it("signup maps a 409 to FlexpriceConflictError", async () => {
+    const { client } = setup(() => json({ code: "already_exists" }, { status: 409 }));
+    await expect(client.signup({ ...credentials, tenantName: "Acme" })).rejects.toBeInstanceOf(
+      FlexpriceConflictError
+    );
+  });
+
+  it("login maps a 401 to FlexpriceAuthError and never echoes the password", async () => {
+    const { client } = setup(() => json({ message: "bad credentials" }, { status: 401 }));
+    const error = await client.login(credentials).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FlexpriceAuthError);
+    expect((error as Error).message).not.toContain("pw-12345678");
+  });
+
+  it("listEnvironments sends the bearer token and returns the environments", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({ environments: [{ id: "env_1", name: "Sandbox", type: "development" }], total: 1 })
+    );
+    await expect(client.listEnvironments("jwt1")).resolves.toEqual([
+      { id: "env_1", name: "Sandbox", type: "development" },
+    ]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/environments");
+    expect(init.headers).toMatchObject({ authorization: "Bearer jwt1" });
+  });
+
+  it("createApiKey sends the environment header and returns the plain key", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({ secret: { id: "s1" }, api_key: "sk_x" }, { status: 201 })
+    );
+    await expect(client.createApiKey("jwt1", "env_1", "lofibill-0")).resolves.toBe("sk_x");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/secrets/api/keys");
+    expect(init.headers).toMatchObject({
+      authorization: "Bearer jwt1",
+      "x-environment-id": "env_1",
+    });
+    expect(JSON.parse(init.body as string)).toEqual({ name: "lofibill-0", type: "private_key" });
+  });
+
+  it("createApiKey fails permanently when the response has no api_key", async () => {
+    const { client } = setup(() => json({ secret: { id: "s1" } }, { status: 201 }));
+    await expect(client.createApiKey("jwt1", "env_1", "k")).rejects.toBeInstanceOf(
+      FlexpriceRejectedError
+    );
   });
 });

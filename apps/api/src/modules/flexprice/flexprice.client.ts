@@ -7,6 +7,7 @@ import type { Env } from "@/config/env.schema.js";
 
 import {
   FlexpriceAuthError,
+  FlexpriceConflictError,
   FlexpriceRejectedError,
   FlexpriceTransientError,
 } from "./flexprice.errors.js";
@@ -19,6 +20,11 @@ const idSchema = z.object({ id: z.string() });
 const listSchema = z.object({
   items: z.array(z.object({ id: z.string(), lookup_key: z.string().nullish() })).nullish(),
 });
+const sessionSchema = z.object({ token: z.string(), tenant_id: z.string() });
+const environmentsSchema = z.object({
+  environments: z.array(z.object({ id: z.string(), name: z.string(), type: z.string() })),
+});
+const apiKeyCreatedSchema = z.object({ api_key: z.string().min(1) });
 const planEntitlementsSchema = z.object({
   items: z.array(z.object({ id: z.string(), feature_id: z.string() })).nullish(),
 });
@@ -111,18 +117,26 @@ export class FlexpriceClient {
     this.baseUrl = configService.get("FLEXPRICE_API_URL", { infer: true }).replace(/\/+$/, "");
   }
 
+  /**
+   * `apiKey: null` sends no `x-api-key` (signup and login are public; the rest of the account
+   * calls authenticate with `headers`, e.g. a bearer token).
+   */
   async request<T = unknown>(
-    apiKey: string,
+    apiKey: string | null,
     method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
-    { parse = true }: { parse?: boolean } = {}
+    { parse = true, headers }: { parse?: boolean; headers?: Record<string, string> } = {}
   ): Promise<T> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
-        headers: { "x-api-key": apiKey, "content-type": "application/json" },
+        headers: {
+          ...(apiKey === null ? {} : { "x-api-key": apiKey }),
+          "content-type": "application/json",
+          ...headers,
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -201,6 +215,55 @@ export class FlexpriceClient {
     // first page (default 50, or the limit sent) is searched.
     const hit = items?.find((item) => item.lookup_key === lookupKey);
     return hit ? { id: hit.id } : undefined;
+  }
+
+  /** Creates a Flexprice tenant, its user and a default environment. 409 means the email is taken. */
+  async signup(input: { email: string; password: string; tenantName: string }) {
+    try {
+      return this.session(
+        await this.request(null, "POST", "/auth/signup", {
+          email: input.email,
+          password: input.password,
+          tenant_name: input.tenantName,
+        })
+      );
+    } catch (error) {
+      if (error instanceof FlexpriceRejectedError && error.status === 409) {
+        throw new FlexpriceConflictError(error.message);
+      }
+      throw error;
+    }
+  }
+
+  async login(input: { email: string; password: string }) {
+    return this.session(await this.request(null, "POST", "/auth/login", input));
+  }
+
+  async listEnvironments(token: string) {
+    const body = await this.request(null, "GET", "/environments", undefined, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return this.parseOrTransient(environmentsSchema, body).environments;
+  }
+
+  /** The plain key, which Flexprice shows once. Bound to the environment in the header. */
+  async createApiKey(token: string, environmentId: string, name: string): Promise<string> {
+    const body = await this.request(
+      null,
+      "POST",
+      "/secrets/api/keys",
+      { name, type: "private_key" },
+      { headers: { authorization: `Bearer ${token}`, "x-environment-id": environmentId } }
+    );
+    const parsed = apiKeyCreatedSchema.safeParse(body);
+    // Not transient: a retry would mint another key while the first one is lost.
+    if (!parsed.success) throw new FlexpriceRejectedError("Flexprice returned no api_key", 502);
+    return parsed.data.api_key;
+  }
+
+  private session(body: unknown) {
+    const { token, tenant_id } = this.parseOrTransient(sessionSchema, body);
+    return { token, tenantId: tenant_id };
   }
 
   async findCustomer(apiKey: string, externalId: string): Promise<FlexpriceId | undefined> {
