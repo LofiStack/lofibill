@@ -7,6 +7,7 @@ import { Test } from "@nestjs/testing";
 import { AppModule } from "@/app.module.js";
 import { configureApp } from "@/configure-app.js";
 import { DatabaseService } from "@/database/database.service.js";
+import { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
 
 import { type Agent, cleanUpStaff, hasher, signInAs } from "./helpers/staff.js";
 
@@ -248,6 +249,20 @@ describe("flexprice sync routes (e2e, needs `pnpm api docker:up` and a migrated 
       .where("entity_id", "=", tenantId)
       .executeTakeFirstOrThrow();
     expect(row.entity_type).toBe("tenant");
+  });
+
+  it("listDue returns a keyless tenant's tenant row but not its other rows", async () => {
+    const tenantId = await createTenant();
+    await db.kysely
+      .insertInto("flexprice_sync")
+      .values([
+        { tenant_id: tenantId, entity_type: "tenant", entity_id: tenantId },
+        { tenant_id: tenantId, entity_type: "feature", entity_id: randomUUID() },
+      ])
+      .execute();
+    const due = await app.get(FlexpriceSyncRepository).listDue(1000);
+    const mine = due.filter((r) => r.tenant_id === tenantId).map((r) => r.entity_type);
+    expect(mine).toEqual(["tenant"]);
   });
 
   it("the api key never appears in any response body", () => {

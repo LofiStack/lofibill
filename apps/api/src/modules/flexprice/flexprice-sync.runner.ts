@@ -63,8 +63,10 @@ export class FlexpriceSyncRunner {
     const version = row.version;
     const attempt = row.attempts + 1;
 
+    // A tenant row creates the tenant's key, so it has none yet and its syncer takes no api key.
+    const keyless = row.entity_type === "tenant";
     const encrypted = await this.tenantService.getFlexpriceKey(row.tenant_id);
-    if (!encrypted) {
+    if (!encrypted && !keyless) {
       await this.repository.deferWithoutAttempt(row.id, this.after(NO_KEY_DELAY_MS));
       this.log(row, attempt, "deferred_no_key");
       return;
@@ -76,7 +78,7 @@ export class FlexpriceSyncRunner {
       if (!syncer) throw new UnsupportedMappingError(`No syncer for ${row.entity_type}`);
       result = await syncer.sync({
         row,
-        apiKey: decryptSecret(encrypted, this.encryptionKey),
+        apiKey: encrypted ? decryptSecret(encrypted, this.encryptionKey) : "",
         client: this.client,
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,

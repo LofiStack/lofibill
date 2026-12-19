@@ -72,7 +72,7 @@ function setup(opts: { claimed?: FlexpriceSync; encryptedKey?: string } = {}) {
     tenantService as unknown as TenantService,
     client,
     config,
-    { plan: syncer }
+    { plan: syncer, tenant: syncer }
   );
   runner.now = () => NOW;
   return { runner, repository, tenantService, syncer, client };
@@ -161,6 +161,21 @@ describe("FlexpriceSyncRunner.run", () => {
     expect(tenantService.getFlexpriceKey).not.toHaveBeenCalled();
     expect(syncer.sync).not.toHaveBeenCalled();
     expect(repository.deferWithoutAttempt).not.toHaveBeenCalled();
+  });
+
+  it("runs a tenant row without a stored key, passing no api key", async () => {
+    const { runner, repository, syncer } = setup({
+      claimed: row({ entity_type: "tenant", entity_id: TENANT }),
+      encryptedKey: undefined,
+    });
+    syncer.sync.mockResolvedValue({ flexpriceId: "fp_ten", meta: {} });
+    await runner.run(SYNC_ID);
+    expect(syncer.sync).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "" }));
+    expect(repository.deferWithoutAttempt).not.toHaveBeenCalled();
+    expect(repository.complete).toHaveBeenCalledWith(SYNC_ID, 3, {
+      flexpriceId: "fp_ten",
+      meta: {},
+    });
   });
 
   it("defers 5 minutes without an attempt when the tenant has no key", async () => {

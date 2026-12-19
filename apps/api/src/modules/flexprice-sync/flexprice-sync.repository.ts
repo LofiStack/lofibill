@@ -198,22 +198,30 @@ export class FlexpriceSyncRepository {
     limit: number,
     executor: Kysely<Database> = this.databaseService.kysely
   ): Promise<FlexpriceSync[]> {
-    return executor
-      .selectFrom("flexprice_sync")
-      .innerJoin("tenant", "tenant.id", "flexprice_sync.tenant_id")
-      .selectAll("flexprice_sync")
-      .where("flexprice_sync.status", "=", "pending")
-      .where("flexprice_sync.next_attempt_at", "<=", now)
-      .where((eb) =>
-        eb.or([
-          eb("flexprice_sync.locked_until", "is", null),
-          eb("flexprice_sync.locked_until", "<=", now),
-        ])
-      )
-      .where("tenant.flexprice_api_key_encrypted", "is not", null)
-      .orderBy("flexprice_sync.next_attempt_at")
-      .limit(limit)
-      .execute();
+    return (
+      executor
+        .selectFrom("flexprice_sync")
+        .innerJoin("tenant", "tenant.id", "flexprice_sync.tenant_id")
+        .selectAll("flexprice_sync")
+        .where("flexprice_sync.status", "=", "pending")
+        .where("flexprice_sync.next_attempt_at", "<=", now)
+        .where((eb) =>
+          eb.or([
+            eb("flexprice_sync.locked_until", "is", null),
+            eb("flexprice_sync.locked_until", "<=", now),
+          ])
+        )
+        // The tenant row is what creates the key, so it runs without one; the rest wait for it.
+        .where((eb) =>
+          eb.or([
+            eb("tenant.flexprice_api_key_encrypted", "is not", null),
+            eb("flexprice_sync.entity_type", "=", "tenant"),
+          ])
+        )
+        .orderBy("flexprice_sync.next_attempt_at")
+        .limit(limit)
+        .execute()
+    );
   }
 
   findByEntity(
