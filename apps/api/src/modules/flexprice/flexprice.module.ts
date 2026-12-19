@@ -16,6 +16,7 @@ import { SYNCERS, type Syncer } from "./syncer.js";
 import { AccountSyncer } from "./syncers/account.syncer.js";
 import { FeatureSyncer } from "./syncers/feature.syncer.js";
 import { PlanSyncer } from "./syncers/plan.syncer.js";
+import { TenantSyncer } from "./syncers/tenant.syncer.js";
 
 @Module({
   imports: [AccountModule, FeatureModule, FlexpriceSyncModule, PlanModule, TenantModule],
@@ -28,19 +29,22 @@ import { PlanSyncer } from "./syncers/plan.syncer.js";
     AccountSyncer,
     FeatureSyncer,
     PlanSyncer,
+    TenantSyncer,
     {
       provide: SYNCERS,
       // Register a syncer by adding its class to `providers` and `inject` and to the map below.
       // A type without one fails its rows with UnsupportedMappingError.
-      inject: [AccountSyncer, FeatureSyncer, PlanSyncer],
+      inject: [AccountSyncer, FeatureSyncer, PlanSyncer, TenantSyncer],
       useFactory: (
         account: AccountSyncer,
         feature: FeatureSyncer,
-        plan: PlanSyncer
+        plan: PlanSyncer,
+        tenant: TenantSyncer
       ): Partial<Record<SyncEntityType, Syncer>> => ({
         account,
         feature,
         plan,
+        tenant,
       }),
     },
   ],
