@@ -13,6 +13,11 @@ export interface SyncContext {
   /** The Flexprice id of another entity, once it has been synced. */
   flexpriceIdOf(type: SyncEntityType, entityId: string): Promise<string | undefined>;
   /**
+   * Another entity's whole sync row, for a syncer that needs its `status` or `meta`: an id is saved
+   * before the entity has finished syncing.
+   */
+  syncRowOf(type: SyncEntityType, entityId: string): Promise<FlexpriceSync | undefined>;
+  /**
    * Saves what now exists in Flexprice before the sync finishes, so a retry after a later step
    * fails reads it from `row`. `meta` replaces the row's meta. Throws StaleSyncError when another
    * worker already synced this version, so the syncer stops before its next Flexprice call.

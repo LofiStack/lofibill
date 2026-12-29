@@ -82,6 +82,7 @@ export class FlexpriceSyncRunner {
         client: this.client,
         flexpriceIdOf: async (type, entityId) =>
           (await this.repository.findByEntity(type, entityId))?.flexprice_id ?? undefined,
+        syncRowOf: (type, entityId) => this.repository.findByEntity(type, entityId),
         checkpoint: async (progress) => {
           if (!(await this.repository.saveProgress(row.id, version, progress, LEASE_SECONDS))) {
             throw new StaleSyncError();

@@ -111,6 +111,19 @@ describe("FlexpriceSyncRunner.run", () => {
     expect(repository.complete).toHaveBeenCalled();
   });
 
+  it("gives syncers syncRowOf, the other entity's whole row", async () => {
+    const { runner, repository, syncer } = setup();
+    const other = row({ status: "synced", flexprice_id: "plan_1", meta: { priceId: "price_1" } });
+    repository.findByEntity.mockResolvedValueOnce(other);
+    syncer.sync.mockImplementation(async (ctx) => {
+      expect(await ctx.syncRowOf("plan", PLAN_ID)).toBe(other);
+      return { flexpriceId: "sub_1", meta: {} };
+    });
+    await runner.run(SYNC_ID);
+    expect(repository.findByEntity).toHaveBeenCalledWith("plan", PLAN_ID);
+    expect(repository.complete).toHaveBeenCalled();
+  });
+
   it("gives syncers checkpoint, which saves progress on the claimed row", async () => {
     const { runner, repository, syncer } = setup();
     repository.saveProgress.mockResolvedValue(true);

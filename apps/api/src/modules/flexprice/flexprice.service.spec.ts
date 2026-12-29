@@ -330,16 +330,19 @@ describe("FlexpriceService", () => {
     );
   });
 
-  it("retrying a feature also requeues the tenant's rows that failed waiting on a parent", async () => {
-    repository.retry.mockResolvedValue(true);
-    repository.findById.mockResolvedValue(row({ status: "pending", entity_type: "feature" }));
-    await build(KEY_B64).retry(TENANT, ROW);
-    expect(repository.retryParentFailedChildren).toHaveBeenCalledWith(TENANT);
-  });
+  it.each(["feature", "plan", "account"] as const)(
+    "retrying a %s also requeues the tenant's rows that failed waiting on a parent",
+    async (entity_type) => {
+      repository.retry.mockResolvedValue(true);
+      repository.findById.mockResolvedValue(row({ status: "pending", entity_type }));
+      await build(KEY_B64).retry(TENANT, ROW);
+      expect(repository.retryParentFailedChildren).toHaveBeenCalledWith(TENANT);
+    }
+  );
 
-  it("retrying a plan requeues nothing else: plans have no synced children", async () => {
+  it("retrying a subscription requeues nothing else: nothing waits on one", async () => {
     repository.retry.mockResolvedValue(true);
-    repository.findById.mockResolvedValue(row({ status: "pending", entity_type: "plan" }));
+    repository.findById.mockResolvedValue(row({ status: "pending", entity_type: "subscription" }));
     await build(KEY_B64).retry(TENANT, ROW);
     expect(repository.retryParentFailedChildren).not.toHaveBeenCalled();
   });

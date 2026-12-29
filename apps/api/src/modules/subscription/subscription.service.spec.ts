@@ -7,6 +7,7 @@ import type { Account } from "@/database/types/account.table.js";
 import type { Plan } from "@/database/types/plan.table.js";
 import type { Subscription } from "@/database/types/subscription.table.js";
 import type { AccountService } from "@/modules/account/account.service.js";
+import type { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { PlanService } from "@/modules/plan/plan.service.js";
 import type { PlanFeatureWithFeature } from "@/modules/plan/plan-feature.repository.js";
 
@@ -91,6 +92,8 @@ const row = (overrides: Partial<Subscription> = {}): Subscription => ({
   ...overrides,
 });
 
+const SYNC = { id: "0197e0a8-0000-7000-8000-000000000007", version: 1 };
+
 const uniqueViolation = (constraint: string) => {
   const error = new DatabaseError("duplicate key", 0, "error");
   error.code = "23505";
@@ -108,11 +111,13 @@ describe("SubscriptionService", () => {
   };
   const accountService = { lockForSubscription: vi.fn() };
   const planService = { snapshotForSubscription: vi.fn() };
+  const flexpriceSyncService = { markDirty: vi.fn(), dispatch: vi.fn() };
   const databaseService = { withTransaction: vi.fn() };
   const service = new SubscriptionService(
     subscriptionRepository as unknown as SubscriptionRepository,
     accountService as unknown as AccountService,
     planService as unknown as PlanService,
+    flexpriceSyncService as unknown as FlexpriceSyncService,
     databaseService as unknown as DatabaseService
   );
 
@@ -131,6 +136,7 @@ describe("SubscriptionService", () => {
     });
     subscriptionRepository.findByIdempotencyKey.mockResolvedValue(undefined);
     subscriptionRepository.insert.mockResolvedValue(row());
+    flexpriceSyncService.markDirty.mockResolvedValue(SYNC);
   });
 
   afterEach(() => {
@@ -174,6 +180,24 @@ describe("SubscriptionService", () => {
       );
     });
 
+    it("queues the Flexprice sync in the transaction and dispatches it after the commit", async () => {
+      databaseService.withTransaction.mockImplementation(
+        async (fn: (trx: unknown) => Promise<unknown>) => {
+          const result = await fn(trx);
+          expect(flexpriceSyncService.dispatch).not.toHaveBeenCalled();
+          return result;
+        }
+      );
+      await create();
+      expect(flexpriceSyncService.markDirty).toHaveBeenCalledExactlyOnceWith(
+        TENANT,
+        "subscription",
+        ID,
+        trx
+      );
+      expect(flexpriceSyncService.dispatch).toHaveBeenCalledExactlyOnceWith(SYNC);
+    });
+
     it("locks the customer before looking up the key, and both before reading the plan", async () => {
       await create();
 
@@ -210,6 +234,8 @@ describe("SubscriptionService", () => {
       await expect(create()).resolves.toMatchObject({ id: ID });
       expect(subscriptionRepository.insert).not.toHaveBeenCalled();
       expect(subscriptionRepository.insertEntitlements).not.toHaveBeenCalled();
+      expect(flexpriceSyncService.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSyncService.dispatch).not.toHaveBeenCalled();
     });
 
     it.each([{ account_id: OTHER }, { plan_id: OTHER }])(

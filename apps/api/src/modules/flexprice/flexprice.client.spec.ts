@@ -126,6 +126,34 @@ describe("FlexpriceClient helpers", () => {
     await expect(client.findPlan(KEY, "free")).resolves.toBeUndefined();
   });
 
+  it("findSubscription searches every status and compares lookup_key client-side", async () => {
+    const { client, fetchMock } = setup(() =>
+      json({
+        items: [
+          { id: "s1", lookup_key: "other" },
+          { id: "s2", lookup_key: "sub-1" },
+        ],
+      })
+    );
+    await expect(client.findSubscription(KEY, "sub-1")).resolves.toEqual({ id: "s2" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://flex.test/v1/subscriptions/search");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      subscription_status: ["active", "paused", "cancelled", "incomplete", "trialing", "draft"],
+      limit: 100,
+      filters: [
+        {
+          field: "lookup_key",
+          operator: "eq",
+          data_type: "string",
+          value: { string: "sub-1" },
+        },
+      ],
+    });
+    await expect(client.findSubscription(KEY, "missing")).resolves.toBeUndefined();
+  });
+
   it("listPlanEntitlements returns each entitlement's id and feature_id", async () => {
     const { client, fetchMock } = setup(() =>
       json({
@@ -160,6 +188,13 @@ describe("FlexpriceClient helpers", () => {
     await client.createPrice(KEY, { entity_id: "p1" });
     await client.createEntitlement(KEY, { plan_id: "p1", feature_id: "f1" });
     await client.updateEntitlement(KEY, "e1", { is_enabled: true });
+    await client.createSubscription(KEY, {
+      customer_id: "c1",
+      plan_id: "p1",
+      lookup_key: "k",
+      currency: "usd",
+      billing_period: "MONTHLY",
+    });
     const calls = fetchMock.mock.calls.map(
       ([url, init]) =>
         `${(init as RequestInit).method} ${String(url).replace("https://flex.test/v1", "")}`
@@ -174,6 +209,7 @@ describe("FlexpriceClient helpers", () => {
       "POST /prices",
       "POST /entitlements",
       "PUT /entitlements/e1",
+      "POST /subscriptions",
     ]);
   });
 

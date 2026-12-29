@@ -94,6 +94,22 @@ export interface FlexpriceEntitlementBody {
   grant_unlimited?: boolean;
   [field: string]: unknown;
 }
+export interface FlexpriceSubscriptionBody {
+  customer_id: string;
+  plan_id: string;
+  lookup_key: string;
+  currency: string;
+  billing_period: string;
+  billing_period_count?: number;
+  billing_cycle?: "anniversary";
+  start_date?: string;
+  trial_period_days?: number;
+  collection_method?: "send_invoice";
+  payment_behavior?: "default_active";
+  /** The plan prices to bill. Omitted, every live one is. */
+  include_price_ids?: string[];
+  override_line_items?: { price_id: string; amount: string }[];
+}
 
 function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
@@ -372,6 +388,33 @@ export class FlexpriceClient {
 
   updateEntitlement(apiKey: string, id: string, body: FlexpriceEntitlementBody) {
     return this.requestId(apiKey, "PUT", `/entitlements/${encodeURIComponent(id)}`, body);
+  }
+
+  findSubscription(apiKey: string, lookupKey: string) {
+    return this.findByLookupKey(
+      apiKey,
+      "POST",
+      "/subscriptions/search",
+      {
+        // Without a status filter Flexprice returns only active ones.
+        subscription_status: ["active", "paused", "cancelled", "incomplete", "trialing", "draft"],
+        limit: 100,
+        filters: [
+          {
+            field: "lookup_key",
+            operator: "eq",
+            data_type: "string",
+            value: { string: lookupKey },
+          },
+        ],
+      },
+      lookupKey
+    );
+  }
+
+  /** Not idempotent: Flexprice accepts the same `lookup_key` twice, so look it up first. */
+  createSubscription(apiKey: string, body: FlexpriceSubscriptionBody) {
+    return this.requestId(apiKey, "POST", "/subscriptions", body);
   }
 
   /**

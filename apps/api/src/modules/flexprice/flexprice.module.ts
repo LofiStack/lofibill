@@ -5,6 +5,7 @@ import { AccountModule } from "@/modules/account/account.module.js";
 import { FeatureModule } from "@/modules/feature/feature.module.js";
 import { FlexpriceSyncModule } from "@/modules/flexprice-sync/flexprice-sync.module.js";
 import { PlanModule } from "@/modules/plan/plan.module.js";
+import { SubscriptionModule } from "@/modules/subscription/subscription.module.js";
 import { TenantModule } from "@/modules/tenant/tenant.module.js";
 
 import { FlexpriceClient } from "./flexprice.client.js";
@@ -16,10 +17,18 @@ import { SYNCERS, type Syncer } from "./syncer.js";
 import { AccountSyncer } from "./syncers/account.syncer.js";
 import { FeatureSyncer } from "./syncers/feature.syncer.js";
 import { PlanSyncer } from "./syncers/plan.syncer.js";
+import { SubscriptionSyncer } from "./syncers/subscription.syncer.js";
 import { TenantSyncer } from "./syncers/tenant.syncer.js";
 
 @Module({
-  imports: [AccountModule, FeatureModule, FlexpriceSyncModule, PlanModule, TenantModule],
+  imports: [
+    AccountModule,
+    FeatureModule,
+    FlexpriceSyncModule,
+    PlanModule,
+    SubscriptionModule,
+    TenantModule,
+  ],
   controllers: [FlexpriceController],
   providers: [
     FlexpriceService,
@@ -29,21 +38,24 @@ import { TenantSyncer } from "./syncers/tenant.syncer.js";
     AccountSyncer,
     FeatureSyncer,
     PlanSyncer,
+    SubscriptionSyncer,
     TenantSyncer,
     {
       provide: SYNCERS,
       // Register a syncer by adding its class to `providers` and `inject` and to the map below.
       // A type without one fails its rows with UnsupportedMappingError.
-      inject: [AccountSyncer, FeatureSyncer, PlanSyncer, TenantSyncer],
+      inject: [AccountSyncer, FeatureSyncer, PlanSyncer, SubscriptionSyncer, TenantSyncer],
       useFactory: (
         account: AccountSyncer,
         feature: FeatureSyncer,
         plan: PlanSyncer,
+        subscription: SubscriptionSyncer,
         tenant: TenantSyncer
       ): Partial<Record<SyncEntityType, Syncer>> => ({
         account,
         feature,
         plan,
+        subscription,
         tenant,
       }),
     },

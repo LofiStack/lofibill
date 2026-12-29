@@ -4,6 +4,7 @@ import { DatabaseService } from "@/database/database.service.js";
 import { isUniqueViolation } from "@/database/errors.js";
 import type { Subscription } from "@/database/types/subscription.table.js";
 import { AccountService } from "@/modules/account/account.service.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { PlanService } from "@/modules/plan/plan.service.js";
 
 import {
@@ -26,12 +27,14 @@ export class SubscriptionService {
     private readonly subscriptionRepository: SubscriptionRepository,
     private readonly accountService: AccountService,
     private readonly planService: PlanService,
+    private readonly flexpriceSyncService: FlexpriceSyncService,
     private readonly databaseService: DatabaseService
   ) {}
 
   /**
    * Subscribes the customer to the plan. A repeat with the same key and input returns the original
-   * subscription, whatever has happened to the customer or the plan since.
+   * subscription, whatever has happened to the customer or the plan since, and queues no second
+   * Flexprice sync.
    */
   async create(
     tenantId: string,
@@ -39,7 +42,7 @@ export class SubscriptionService {
     idempotencyKey: string
   ): Promise<SubscriptionResponse> {
     try {
-      const subscription = await this.databaseService.withTransaction(async (trx) => {
+      const { subscription, sync } = await this.databaseService.withTransaction(async (trx) => {
         // The lock makes concurrent requests for one customer take turns, so a retry that overlaps
         // the original waits for it to commit and then finds its key.
         const account = await this.accountService.lockForSubscription(tenantId, accountId, trx);
@@ -53,7 +56,7 @@ export class SubscriptionService {
           if (original.account_id !== accountId || original.plan_id !== planId) {
             throw new ConflictException(KEY_REUSED);
           }
-          return original;
+          return { subscription: original, sync: null };
         }
 
         if (account.closed_at) throw new ConflictException("The customer is closed");
@@ -99,8 +102,17 @@ export class SubscriptionService {
           })),
           trx
         );
-        return created;
+        return {
+          subscription: created,
+          sync: await this.flexpriceSyncService.markDirty(
+            tenantId,
+            "subscription",
+            created.id,
+            trx
+          ),
+        };
       });
+      if (sync) await this.flexpriceSyncService.dispatch(sync);
       return toSubscription(subscription, new Date());
     } catch (error) {
       throw this.toHttpError(error);
