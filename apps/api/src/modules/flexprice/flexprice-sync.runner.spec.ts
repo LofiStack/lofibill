@@ -41,7 +41,7 @@ const row = (overrides: Partial<FlexpriceSync> = {}): FlexpriceSync =>
   }) as FlexpriceSync;
 
 // `in` checks, not destructuring defaults: an explicit `undefined` means "none".
-function setup(opts: { claimed?: FlexpriceSync; encryptedKey?: string } = {}) {
+function setup(opts: { claimed?: FlexpriceSync; encryptedKey?: string; noSyncers?: boolean } = {}) {
   const claimed = "claimed" in opts ? opts.claimed : row();
   const encryptedKey =
     "encryptedKey" in opts
@@ -61,18 +61,22 @@ function setup(opts: { claimed?: FlexpriceSync; encryptedKey?: string } = {}) {
     failPermanently: vi.fn(),
     findByEntity: vi.fn(),
     markDirty: vi.fn(),
+    retryFailedWith: vi.fn(),
     saveProgress: vi.fn(),
   };
   const tenantService = { getFlexpriceKey: vi.fn(async () => encryptedKey) };
   const client = {} as FlexpriceClient;
   const syncer = { sync: vi.fn<Syncer["sync"]>() };
+  const syncers = opts.noSyncers
+    ? {}
+    : { account: syncer, feature: syncer, plan: syncer, subscription: syncer, tenant: syncer };
   const config = { get: () => ENCRYPTION_KEY } as unknown as ConfigService<Env, true>;
   const runner = new FlexpriceSyncRunner(
     repository as unknown as FlexpriceSyncRepository,
     tenantService as unknown as TenantService,
     client,
     config,
-    { plan: syncer, tenant: syncer }
+    syncers
   );
   runner.now = () => NOW;
   return { runner, repository, tenantService, syncer, client };
@@ -264,10 +268,24 @@ describe("FlexpriceSyncRunner.run", () => {
     }
   });
 
-  it("fails permanently when no syncer handles the entity type", async () => {
-    const { runner, repository } = setup({ claimed: row({ entity_type: "account" }) });
-    await runner.run(SYNC_ID);
-    expect(repository.failPermanently).toHaveBeenCalledWith(SYNC_ID, 3, expect.any(String));
+  it("defers 5 minutes without an attempt when no syncer handles the entity type", async () => {
+    const log = vi.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
+    try {
+      const { runner, repository } = setup({
+        claimed: row({ entity_type: "account" }),
+        noSyncers: true,
+      });
+      await runner.run(SYNC_ID);
+      expect(repository.deferWithoutAttempt).toHaveBeenCalledWith(SYNC_ID, later(5 * 60_000));
+      expect(repository.failPermanently).not.toHaveBeenCalled();
+      expect(repository.retryLater).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "deferred_no_syncer", entity_type: "account" }),
+        expect.any(String)
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("treats an unexpected error as transient", async () => {
@@ -308,10 +326,77 @@ describe("FlexpriceSyncRunner.run", () => {
     syncer.sync.mockRejectedValue(new ParentNotSyncedError("feature", FEATURE_ID));
     repository.findByEntity.mockResolvedValue(row({ entity_type: "feature", status: "failed" }));
     await runner.run(SYNC_ID);
-    expect(repository.failPermanently).toHaveBeenCalledWith(SYNC_ID, 3, "parent feature failed");
+    expect(repository.failPermanently).toHaveBeenCalledWith(
+      SYNC_ID,
+      3,
+      `parent feature ${FEATURE_ID} failed`
+    );
+    expect(repository.retryFailedWith).not.toHaveBeenCalled();
     expect(repository.markDirty).not.toHaveBeenCalled();
     expect(repository.deferWithoutAttempt).not.toHaveBeenCalled();
     expect(repository.retryLater).not.toHaveBeenCalled();
+  });
+
+  it("requeues the child when its parent recovered while the child was being failed", async () => {
+    const { runner, repository, syncer } = setup();
+    syncer.sync.mockRejectedValue(new ParentNotSyncedError("feature", FEATURE_ID));
+    repository.findByEntity.mockResolvedValueOnce(
+      row({ entity_type: "feature", status: "failed" })
+    );
+    repository.findByEntity.mockResolvedValueOnce(
+      row({ entity_type: "feature", status: "synced" })
+    );
+    await runner.run(SYNC_ID);
+    expect(repository.retryFailedWith).toHaveBeenCalledExactlyOnceWith(
+      TENANT,
+      `parent feature ${FEATURE_ID} failed`
+    );
+    // The parent is re-read after the child is failed: before, the same race would be open.
+    expect(repository.failPermanently).toHaveBeenCalledBefore(repository.retryFailedWith);
+    const [failed] = repository.failPermanently.mock.invocationCallOrder;
+    const [, reread] = repository.findByEntity.mock.invocationCallOrder;
+    expect(reread).toBeGreaterThan(failed as number);
+  });
+
+  it.each(["feature", "plan", "account"] as const)(
+    "requeues the children that failed on a %s once it is synced",
+    async (type) => {
+      const { runner, repository, syncer } = setup({ claimed: row({ entity_type: type }) });
+      syncer.sync.mockResolvedValue({ flexpriceId: "fp_1", meta: {} });
+      await runner.run(SYNC_ID);
+      expect(repository.retryFailedWith).toHaveBeenCalledExactlyOnceWith(
+        TENANT,
+        `parent ${type} ${PLAN_ID} failed`
+      );
+      expect(repository.complete).toHaveBeenCalledBefore(repository.retryFailedWith);
+    }
+  );
+
+  it("requeues nothing after an entity that is nobody's parent", async () => {
+    const { runner, repository, syncer } = setup({ claimed: row({ entity_type: "subscription" }) });
+    syncer.sync.mockResolvedValue({ flexpriceId: "sub_1", meta: {} });
+    await runner.run(SYNC_ID);
+    expect(repository.complete).toHaveBeenCalled();
+    expect(repository.retryFailedWith).not.toHaveBeenCalled();
+  });
+
+  it("keeps a synced row synced when requeuing its children fails", async () => {
+    const errorLog = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    try {
+      const { runner, repository, syncer } = setup();
+      syncer.sync.mockResolvedValue({ flexpriceId: "plan_1", meta: {} });
+      repository.retryFailedWith.mockRejectedValue(new Error("connection terminated"));
+      await expect(runner.run(SYNC_ID)).resolves.toBeUndefined();
+      expect(repository.complete).toHaveBeenCalled();
+      expect(repository.retryLater).not.toHaveBeenCalled();
+      expect(repository.failPermanently).not.toHaveBeenCalled();
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "requeue_children_failed", entity_id: PLAN_ID }),
+        expect.any(String)
+      );
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it("lets an error recording success escape without recording a failure", async () => {

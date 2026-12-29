@@ -211,8 +211,8 @@ export class FlexpriceService {
     const row = await this.syncRepository.findById(tenantId, id);
     if (!row) return;
     // Plans wait on features, and subscriptions on plans and accounts. Those that gave up on a failed
-    // parent get another try with it. (The tenant's, not only this parent's: the failure message
-    // doesn't say which one. The sweeper runs them.)
+    // parent get another try with it: all of the tenant's, not only this parent's. The sweeper runs
+    // them.
     if (["feature", "plan", "account"].includes(row.entity_type))
       await this.syncRepository.retryParentFailedChildren(tenantId);
     await this.syncService.dispatch(row);

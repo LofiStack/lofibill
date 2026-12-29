@@ -532,4 +532,67 @@ describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migra
     });
     expect(held()).toHaveLength(1);
   });
+
+  it("a subscription that failed on its plan syncs once the plan is fixed by an edit", async () => {
+    const { id: tenantId, api_key: apiKey } = (
+      await superAdmin
+        .post("/v1/tenants")
+        .send({ name: `${PREFIX}${randomUUID()}` })
+        .expect(201)
+    ).body;
+    await connect(tenantId, `fp_${randomUUID()}`);
+    const feature = (
+      await admin
+        .post(`/v1/tenants/${tenantId}/features`)
+        .send({ key: "calls", name: "Calls", type: "quota", unit: "call" })
+        .expect(201)
+    ).body;
+    // Flexprice can't reset a daily quota on a monthly plan, so the plan's sync fails.
+    const terms = { is_enabled: true, limit_value: 10, enforcement: "hard" };
+    const plan = (
+      await admin
+        .post(`/v1/tenants/${tenantId}/plans`)
+        .send({
+          code: "pro",
+          name: "Pro",
+          currency: "usd",
+          amount: 2900,
+          billing_interval: "month",
+          features: [{ feature_id: feature.id, ...terms, reset_period: "day" }],
+        })
+        .expect(201)
+    ).body;
+    const post = (path: string) =>
+      request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${apiKey}`);
+    const customer = (
+      await post("/v1/customers")
+        .send({ name: "Ada", email: `${randomUUID()}@example.com`, currency: "USD" })
+        .expect(201)
+    ).body;
+    const rowOf = async (type: string) =>
+      (await rowsOf(tenantId)).find((row) => row.entity_type === type);
+
+    await drain(tenantId);
+    expect(await rowOf("plan")).toMatchObject({
+      status: "failed",
+      last_error: expect.stringContaining("unsupported reset period"),
+    });
+    await post("/v1/subscriptions")
+      .set("Idempotency-Key", randomUUID())
+      .send({ customer_id: customer.id, plan_id: plan.id })
+      .expect(201);
+    await drain(tenantId);
+    expect(await rowOf("subscription")).toMatchObject({
+      status: "failed",
+      last_error: `parent plan ${plan.id} failed`,
+    });
+
+    await admin
+      .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${feature.id}`)
+      .send({ ...terms, reset_period: "month" })
+      .expect(200);
+    await drain(tenantId);
+    expect(await rowOf("plan")).toMatchObject({ status: "synced" });
+    expect(await rowOf("subscription")).toMatchObject({ status: "synced", last_error: null });
+  });
 });

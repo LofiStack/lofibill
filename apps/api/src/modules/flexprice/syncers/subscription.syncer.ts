@@ -3,6 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { isCurrencyCode } from "@lofibill/contract/common";
 
 import type { FlexpriceSubscriptionBody } from "@/modules/flexprice/flexprice.client.js";
+import { FlexpriceRejectedError } from "@/modules/flexprice/flexprice.errors.js";
 import {
   fingerprintBillingPeriod,
   priceFingerprint,
@@ -38,6 +39,16 @@ export class SubscriptionSyncer implements Syncer {
     if (row.flexprice_id) return { flexpriceId: row.flexprice_id, meta: row.meta };
 
     const subscription = await this.subscriptionService.findRow(row.tenant_id, row.entity_id);
+    // Before the parents: a plan on this interval fails too, and "parent plan failed" hides why.
+    const billingPeriod = toBillingPeriod(
+      subscription.billing_interval,
+      subscription.interval_count
+    );
+    if (!billingPeriod) {
+      throw new UnsupportedMappingError(
+        `unsupported billing interval: ${subscription.interval_count} ${subscription.billing_interval}`
+      );
+    }
     const customerId = await flexpriceIdOf("account", subscription.account_id);
     if (!customerId) throw new ParentNotSyncedError("account", subscription.account_id);
 
@@ -58,14 +69,7 @@ export class SubscriptionSyncer implements Syncer {
     // An amount can be overridden, a period can't, and billing the wrong one silently is worse
     // than a failed row.
     const plan = await this.planService.findOne(row.tenant_id, subscription.plan_id);
-    const billingPeriod = toBillingPeriod(
-      subscription.billing_interval,
-      subscription.interval_count
-    );
-    if (
-      !billingPeriod ||
-      toBillingPeriod(plan.billing_interval, plan.interval_count) !== billingPeriod
-    ) {
+    if (toBillingPeriod(plan.billing_interval, plan.interval_count) !== billingPeriod) {
       throw new UnsupportedMappingError(
         "the plan's billing period changed before this subscription synced"
       );
@@ -105,7 +109,15 @@ export class SubscriptionSyncer implements Syncer {
       const amount = toFlexpriceAmount(subscription.amount, subscription.currency);
       body.override_line_items = [{ price_id: priceId, amount }];
     }
-    const { id } = await client.createSubscription(apiKey, body);
-    return { flexpriceId: id, meta: {} };
+    try {
+      const { id } = await client.createSubscription(apiKey, body);
+      return { flexpriceId: id, meta: {} };
+    } catch (error) {
+      if (!(error instanceof FlexpriceRejectedError && error.status === 400)) throw error;
+      // An ended price is a 400: the plan was edited, and its price replaced, after its row was read.
+      const current = await syncRowOf("plan", subscription.plan_id);
+      if (current?.status === "synced" && current.meta.priceId === priceId) throw error;
+      throw new ParentNotSyncedError("plan", subscription.plan_id);
+    }
   }
 }

@@ -11,6 +11,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     check (entity_type in ('account', 'feature', 'plan', 'subscription', 'tenant'))`.execute(db);
 }
 
+// Never run this where subscriptions exist: it deletes their sync rows and nothing recreates them
+// (`backfillTenant` skips subscriptions), so any not yet in Flexprice would never be billed.
 export async function down(db: Kysely<unknown>): Promise<void> {
   await sql`delete from flexprice_sync where entity_type = 'subscription'`.execute(db);
   await sql`alter table flexprice_sync drop constraint ${sql.id(CONSTRAINT)}`.execute(db);

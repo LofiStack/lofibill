@@ -24,10 +24,18 @@ import {
 
 const LEASE_SECONDS = 120;
 const NO_KEY_DELAY_MS = 5 * 60_000;
+const NO_SYNCER_DELAY_MS = 5 * 60_000;
 const PARENT_DELAY_MS = 30_000;
 const BASE_BACKOFF_MS = 10_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const MAX_ATTEMPTS = 12;
+
+/** Entity types other rows wait on (ParentNotSyncedError). */
+const PARENT_TYPES: readonly SyncEntityType[] = ["feature", "plan", "account"];
+
+/** The `last_error` of a child that gave up on its parent. The parent's recovery finds it by this. */
+const parentFailed = (type: SyncEntityType, entityId: string) =>
+  `parent ${type} ${entityId} failed`;
 
 /**
  * Pushes one `flexprice_sync` row to Flexprice: claims it, runs the entity type's syncer with the
@@ -72,10 +80,16 @@ export class FlexpriceSyncRunner {
       return;
     }
 
+    const syncer = this.syncers[row.entity_type];
+    if (!syncer) {
+      // A newer release wrote the row: it waits for a worker of that release.
+      await this.repository.deferWithoutAttempt(row.id, this.after(NO_SYNCER_DELAY_MS));
+      this.log(row, attempt, "deferred_no_syncer");
+      return;
+    }
+
     let result: SyncResult;
     try {
-      const syncer = this.syncers[row.entity_type];
-      if (!syncer) throw new UnsupportedMappingError(`No syncer for ${row.entity_type}`);
       result = await syncer.sync({
         row,
         apiKey: encrypted ? decryptSecret(encrypted, this.encryptionKey) : "",
@@ -100,6 +114,21 @@ export class FlexpriceSyncRunner {
     }
     await this.repository.complete(row.id, version, result);
     this.log(row, attempt, "synced");
+    if (PARENT_TYPES.includes(row.entity_type)) await this.requeueChildren(row, attempt);
+  }
+
+  /** The children that failed because this row had. The sweeper runs them. */
+  private async requeueChildren(row: FlexpriceSync, attempt: number): Promise<void> {
+    try {
+      await this.repository.retryFailedWith(
+        row.tenant_id,
+        parentFailed(row.entity_type, row.entity_id)
+      );
+    } catch (error) {
+      // The row itself is synced, so this must not fail its job. The children stay failed until
+      // staff retry them.
+      this.logUnexpected(row, attempt, error, "requeue_children_failed");
+    }
   }
 
   private async recordFailure(
@@ -111,9 +140,17 @@ export class FlexpriceSyncRunner {
     if (error instanceof ParentNotSyncedError) {
       const parent = await this.repository.findByEntity(error.type, error.entityId);
       if (parent?.status === "failed") {
-        // Waiting would never end: the parent only moves again when staff retry or edit it.
-        await this.repository.failPermanently(row.id, version, `parent ${error.type} failed`);
+        // Waiting could never end: the parent only moves again when staff retry or edit it. Its next
+        // successful sync requeues this row.
+        const message = parentFailed(error.type, error.entityId);
+        await this.repository.failPermanently(row.id, version, message);
         this.log(row, attempt, "failed_parent");
+        // The parent may have recovered since it was read, and requeued its children before this one
+        // was marked failed.
+        const current = await this.repository.findByEntity(error.type, error.entityId);
+        if (current?.status !== "failed") {
+          await this.repository.retryFailedWith(row.tenant_id, message);
+        }
         return;
       }
       if (!parent) await this.repository.markDirty(row.tenant_id, error.type, error.entityId);
@@ -175,7 +212,12 @@ export class FlexpriceSyncRunner {
    * The error's name and stack frames, never its message (or the stack's first line, which repeats
    * it): a decrypt or driver error could carry fragments of a key or payload.
    */
-  private logUnexpected(row: FlexpriceSync, attempt: number, error: unknown): void {
+  private logUnexpected(
+    row: FlexpriceSync,
+    attempt: number,
+    error: unknown,
+    outcome = "unexpected_error"
+  ): void {
     const frames =
       error instanceof Error
         ? (error.stack ?? "")
@@ -189,7 +231,7 @@ export class FlexpriceSyncRunner {
         entity_type: row.entity_type,
         entity_id: row.entity_id,
         attempt,
-        outcome: "unexpected_error",
+        outcome,
         reason: error instanceof Error ? error.name : "unknown",
         stack: frames,
       },

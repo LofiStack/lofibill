@@ -43,7 +43,7 @@ import { TenantSyncer } from "./syncers/tenant.syncer.js";
     {
       provide: SYNCERS,
       // Register a syncer by adding its class to `providers` and `inject` and to the map below.
-      // A type without one fails its rows with UnsupportedMappingError.
+      // Rows of a type without one are put off, uncounted, until a worker that has it runs.
       inject: [AccountSyncer, FeatureSyncer, PlanSyncer, SubscriptionSyncer, TenantSyncer],
       useFactory: (
         account: AccountSyncer,

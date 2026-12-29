@@ -3,6 +3,7 @@ import type { PlanDetailResponse } from "@lofibill/contract/staff";
 import type { FlexpriceSync } from "@/database/types/flexprice-sync.table.js";
 import type { Subscription } from "@/database/types/subscription.table.js";
 import type { FlexpriceClient } from "@/modules/flexprice/flexprice.client.js";
+import { FlexpriceRejectedError } from "@/modules/flexprice/flexprice.errors.js";
 import { priceFingerprint } from "@/modules/flexprice/mappers/price.js";
 import {
   ParentNotSyncedError,
@@ -158,6 +159,27 @@ describe("SubscriptionSyncer", () => {
     expectNoClientCall();
   });
 
+  // Before looking at the parents: a plan on the same interval fails its own sync, which would hide
+  // the reason behind "parent plan failed".
+  it("fails on its own unsupported interval, whatever state the plan is in", async () => {
+    const biweekly = { billing_interval: "week", interval_count: 2 } as const;
+    subscriptionService.findRow.mockResolvedValue(subscription(biweekly));
+    planService.findOne.mockResolvedValue(plan(biweekly));
+    syncRowOf.mockResolvedValue(planRow(biweekly, { status: "failed", flexprice_id: null }));
+    await expect(syncer.sync(ctx())).rejects.toEqual(
+      new UnsupportedMappingError("unsupported billing interval: 2 week")
+    );
+    expectNoClientCall();
+  });
+
+  it("fails on an unsupported currency", async () => {
+    subscriptionService.findRow.mockResolvedValue(subscription({ currency: "XXX" }));
+    await expect(syncer.sync(ctx())).rejects.toEqual(
+      new UnsupportedMappingError("unsupported currency: XXX")
+    );
+    expectNoClientCall();
+  });
+
   it("defers when the price Flexprice holds has another billing period than the plan now", async () => {
     // The plan was edited from yearly to monthly after its sync row was read.
     const monthly = { billing_interval: "month", interval_count: 1 } as const;
@@ -185,6 +207,29 @@ describe("SubscriptionSyncer", () => {
     await expect(syncer.sync(ctx())).resolves.toEqual({ flexpriceId: "sub_1", meta: {} });
     expect(subscriptionService.findRow).toHaveBeenCalledWith(TENANT, ID);
     expect(client.createSubscription).toHaveBeenCalledExactlyOnceWith("k", createBody);
+  });
+
+  it.each([
+    ["is syncing again", planRow({}, { status: "pending" })],
+    ["has another price", planRow({}, { meta: { ...planRow().meta, priceId: "price_2" } })],
+  ])("defers when Flexprice rejects the price and the plan %s", async (_case, reread) => {
+    syncRowOf.mockResolvedValueOnce(planRow()).mockResolvedValueOnce(reread);
+    client.createSubscription.mockRejectedValue(new FlexpriceRejectedError("price ended", 400));
+    await expect(syncer.sync(ctx())).rejects.toEqual(new ParentNotSyncedError("plan", PLAN_ID));
+  });
+
+  it("rethrows a 400 when the plan still holds the price", async () => {
+    const rejected = new FlexpriceRejectedError("bad request", 400);
+    client.createSubscription.mockRejectedValue(rejected);
+    await expect(syncer.sync(ctx())).rejects.toBe(rejected);
+    expect(syncRowOf).toHaveBeenCalledTimes(2);
+  });
+
+  it("rethrows other rejections without looking at the plan again", async () => {
+    const rejected = new FlexpriceRejectedError("not found", 404);
+    client.createSubscription.mockRejectedValue(rejected);
+    await expect(syncer.sync(ctx())).rejects.toBe(rejected);
+    expect(syncRowOf).toHaveBeenCalledTimes(1);
   });
 
   it("sends a zero trial, which would otherwise be inherited from the price", async () => {
