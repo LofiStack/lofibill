@@ -1,6 +1,6 @@
 # Plan: pricing plans and entitlements
 
-Status: built on `feat/pricing-plans` (steps 1 to 10). The check API, SDK guard, subscriptions and usage are still future work.
+Status: built on `feat/pricing-plans` (steps 1 to 10). Subscriptions and the tenant API (API keys and the SDK) are built too. The check API, SDK guard and usage are still future work.
 
 A pricing plan is something a tenant sells: a price, how often it is billed, and **what the customer may do with it** (feature flags and limits). It is a native feature of our API and lives in Postgres.
 
@@ -15,7 +15,7 @@ An **entitlement** is one right a plan grants: "this plan includes feature X, wi
 - Per-plan **entitlements** (`plan_feature`): flag on or off, limit, reset period, hard or soft enforcement.
 - A pure function that decides allow or deny from an entitlement and a usage number, so the rules are fixed and tested now, before the guard exists.
 
-**Out, designed for but built later:** subscriptions (an account buying a plan), real-time usage tracking, the entitlement check API and the SDK guard (see "How the future parts plug in"). Also tiered or per-seat pricing, add-ons, several currencies on one plan, and coupons. The existing tenant and account modules are not changed.
+**Out, designed for but built later:** subscriptions (an account buying a plan; since built, see below), real-time usage tracking, the entitlement check API and the SDK guard (see "How the future parts plug in"). Also tiered or per-seat pricing, add-ons, several currencies on one plan, and coupons. The existing tenant and account modules are not changed.
 
 ## Design decisions
 
@@ -32,12 +32,12 @@ An **entitlement** is one right a plan grants: "this plan includes feature X, wi
    | `quota`    | An amount consumed over a period that resets  | `api_calls` (per month) | Increments, summed per period, reset at each period start                    |
    | `capacity` | A cap on how many exist at once, never resets | `seats`, `projects`     | The tenant's app reports the current absolute count (`seats = 7`), not +1/−1 |
 
-7. **Snapshot, not live entitlements.** Editing a plan must not change what existing customers bought. A subscription copies the plan's price, interval and entitlements when it starts, so tenants can edit plans freely and existing subscribers keep their terms ("grandfathering", as in Stripe and Chargebee). Moving existing subscribers to a plan's current terms will be an explicit action, never a side effect of an edit. Live reads were rejected: they would make every edit hit every customer and push tenants into "never edit, always create a new plan". Until subscriptions exist, plans are freely editable.
+7. **Snapshot, not live entitlements.** Editing a plan must not change what existing customers bought. A subscription copies the plan's price, interval and entitlements when it starts, so tenants can edit plans freely and existing subscribers keep their terms ("grandfathering", as in Stripe and Chargebee). Moving existing subscribers to a plan's current terms will be an explicit action, never a side effect of an edit. Live reads were rejected: they would make every edit hit every customer and push tenants into "never edit, always create a new plan". Plans are therefore freely editable.
 8. **`bigint` values are numbers in the code.** `limit_value` (and later the usage counters) are `bigint`, which the Postgres driver returns as strings. An `int8` type parser on the app's connection pool (`src/database/type-parsers.ts`, passed to the pool rather than set process-wide) converts them to `number`. It is exact up to 2^53, Zod caps input at safe integers, and a larger value throws instead of losing precision, so the rest of the code never sees strings.
-9. **Currencies come from a bundled ISO 4217 list** with each currency's exponent (USD 2, JPY 0, KWD 3), in `src/modules/plan/currencies.ts`. `currency` is validated against it, and the exponent is needed for display and for the web form's major-to-minor conversion. Not `Intl`: its decimal counts come from CLDR, which differs from ISO for some currencies (IQD, for example). The list moves to `@lofibill/contract` when the web app needs it. Restricting currencies per tenant can be added later as a tenant setting without changing plans.
+9. **Currencies come from a bundled ISO 4217 list** with each currency's exponent (USD 2, JPY 0, KWD 3), in `packages/contract/src/common/currencies.ts`. `currency` is validated against it, and the exponent is needed for display and for the web form's major-to-minor conversion. Not `Intl`: its decimal counts come from CLDR, which differs from ISO for some currencies (IQD, for example). Restricting currencies per tenant can be added later as a tenant setting without changing plans.
 10. **No overage pricing yet.** `soft` enforcement allows usage past the limit and records the overage (useful for upsell or manual billing), but nothing prices it, because nothing creates invoices yet. When invoicing arrives, `plan_feature` gets a nullable `overage_amount` column: an additive change with no API break.
 11. **No feature groups.** Plans are flat lists of entitlements, so "why does this customer have X?" always has one answer. Setup is already one call (`POST /plans` takes the whole `features` array). If setup becomes tedious, "copy this plan" is the simpler fix.
-12. **No `Idempotency-Key` on plan or feature create.** `api-design.md` requires it for a `POST` that moves money or creates a billable record, and catalog setup does neither. The unique `code` and `key` already make a retried create answer 409 instead of duplicating. Subscriptions and usage events will need real idempotency keys.
+12. **No `Idempotency-Key` on plan or feature create.** `api-design.md` requires it for a `POST` that moves money or creates a billable record, and catalog setup does neither. The unique `code` and `key` already make a retried create answer 409 instead of duplicating. `POST /v1/subscriptions` requires one, and usage events will.
 
 ## Database
 
@@ -86,7 +86,7 @@ Constraints: unique `(tenant_id, key)` and unique `(tenant_id, id)`; check that 
 
 ### `plan_feature`
 
-One row per feature a plan includes. This is what the guard reads.
+One row per feature a plan includes. A subscription copies these rows, and the guard will read the copy.
 
 | Column         | Type          | Null | Notes                                                                                                                                      |
 | -------------- | ------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -164,21 +164,30 @@ All routes are under `/tenants/:tenantId`, use `FeaturePolicy` and `PlanPolicy` 
 | `PUT /plans/:id/features/:featureId`    | `write` | Idempotent upsert of one entitlement (`is_enabled`, `limit_value`, `reset_period`, `enforcement`). Validates the type matrix: 400 on a mismatch, 409 for an archived plan or archived feature, 404 for a feature not in the tenant. |
 | `DELETE /plans/:id/features/:featureId` | `write` | Removes the entitlement (the feature is then "not included"). 204, also when it wasn't included. 409 for an archived plan, which is frozen.                                                                                         |
 
-Everything the guard needs later comes from `PlanService.getEntitlements(tenantId, planId)`, which returns the entitlements keyed by feature `key`.
+`PlanService.getEntitlements(tenantId, planId)` returns a plan's entitlements keyed by feature `key`. A subscriber's terms are not these but the copy in `subscription_entitlement`.
+
+The one tenant-key route here is `GET /v1/plans`: the key's active plans with their entitlements, cursor-paginated.
 
 ## Module layout
 
 Per `docs/engineering/typescript.md`: `apps/api/src/modules/plan/` with module, controller, service, repository, dto, `entitlement.ts` and specs. Features live in their own `apps/api/src/modules/feature/` folder (singular, one repository per table). `PlanService` uses `FeatureService` for feature lookups. The `plan_feature` repository is owned by the plan module. The global `int8` type parser goes in `src/database/`.
 
+## Subscriptions (built)
+
+`POST /v1/subscriptions` (tenant API key, `Idempotency-Key` required) puts a customer (an account) on a plan. It copies the price, currency, interval and trial into `subscription` and the entitlements into `subscription_entitlement`, which has the same columns as `plan_feature` with `subscription_id` for `plan_id`. A customer has one live subscription. Cancel and plan change are not built.
+
+No current period is stored, because nothing in lofibill advances one: a stored period would be wrong after the first renewal. The row keeps `started_at` and `trial_ends_at`, and the status is derived from them and `canceled_at`.
+
+Subscriptions sync to Flexprice (the "Flexprice sync" section of `AGENTS.md`).
+
 ## How the future parts plug in
 
-Not built now, but the tables above are shaped so they won't need a refactor:
+Not built now, but the tables are shaped so they won't need a refactor:
 
-- **Subscription** (`account_id`, `plan_id`, status, period start and end): an account buying a plan. Following decision 7, it copies price, interval and entitlements at start into `subscription_entitlement`, which has the same columns as `plan_feature`.
 - **Usage** is two tables: `usage_event` (append-only, unique idempotency key per tenant so retries aren't double counted) and `usage_counter` `(subscription_id, feature_id, period_start, used)`.
   - `quota` counters are keyed by period start, so a reset needs no job.
   - `capacity` is the latest absolute count reported by the tenant's app. Our API can't see deletions in the tenant's system, so it never derives the count from +1/−1 events.
-  - For real-time speed, the fast path uses Redis counters written through to Postgres. Redis also carries the Flexprice sync queue, which pushes features, plans and accounts to Flexprice (the "Flexprice sync" section of `AGENTS.md`); usage and subscriptions will sync the same way once they exist.
+  - For real-time speed, the fast path uses Redis counters written through to Postgres. Redis also carries the Flexprice sync queue; usage will sync the same way once it exists.
 - **Atomic check and count.** Reading usage, deciding, then counting is a race: two requests at 99,999 of 100,000 would both pass and break a hard limit. The check must reserve atomically: a Redis `INCRBY` (or a Lua script) that increments, compares with the limit, and rolls back when a hard limit is exceeded. `evaluateEntitlement` still makes the decision, on the value returned by that atomic step.
 
 ### Where the guard runs
@@ -196,18 +205,18 @@ End customer ──► Tenant backend ──────────────
 
 **In `apps/api`: the check API.** This is part of the consumer layer (tenant API keys), not the staff session layer. It has no decorator, because the routes that need guarding are not ours.
 
-| Method and path               | Behaviour                                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/entitlements/check` | `{ account_id, feature, amount, idempotency_key }`. Finds the subscription, loads the entitlement by feature `key`, does the atomic step, decides. |
-| `POST /v1/usage`              | Records `quota` usage without a decision (`soft` limits, batched reporting). Same idempotency key.                                                 |
-| `PUT /v1/usage/:feature`      | Reports a `capacity` absolute count (`seats = 7`) when it changes in the tenant's system.                                                          |
+| Method and path               | Behaviour                                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/entitlements/check` | `{ customer_id, feature, amount, idempotency_key }`. Finds the subscription, loads its entitlement by feature `key`, does the atomic step, decides. |
+| `POST /v1/usage`              | Records `quota` usage without a decision (`soft` limits, batched reporting). Same idempotency key.                                                  |
+| `PUT /v1/usage/:feature`      | Reports a `capacity` absolute count (`seats = 7`) when it changes in the tenant's system.                                                           |
 
 The check answers **200** whether the request is allowed or not, because the tenant's call itself succeeded. The decision is in the body:
 
 - `{ allowed: true, remaining, overage }`
 - `{ allowed: false, reason: "not_included" | "disabled" | "limit_reached", retry_at }`, where `retry_at` is the next period reset for a `quota` and null for a `capacity` (it never resets).
 
-401 and 403 are only for a bad or unauthorized API key, and 404 is for an unknown account or feature.
+401 and 403 are only for a bad or unauthorized API key, and 404 is for an unknown customer or feature.
 
 **In the tenant's backend: the SDK guard.** `@lofibill/sdk` gets `entitlements.check()`, `usage.record()` and `usage.setCapacity()`, plus thin framework adapters (a Nest `@RequireFeature("api_calls", { amount: 1 })` decorator, an Express middleware) that tenants put on their own routes. An adapter holds no rules. It calls the check and maps the answer to the tenant's response:
 
@@ -242,17 +251,15 @@ Each step is one commit on the current branch.
 
 ## Contract and SDK
 
-`@lofibill/contract` isn't imported by the API yet, so schemas stay in each feature's `*.dto.ts`, as accounts do. They move to the contract and into the SDK when the web app uses the SDK.
+Request and response schemas live in `@lofibill/contract`: staff routes under `/staff`, tenant-key routes under `/sdk`. The SDK bundles the latter.
 
 ## Deferred (decided, built later)
 
-| Item                                       | When                           | Change it needs                                      |
-| ------------------------------------------ | ------------------------------ | ---------------------------------------------------- |
-| Snapshot into `subscription_entitlement`   | Subscriptions                  | New table, copied at subscribe time (decision 7)     |
-| Move subscribers to a plan's current terms | Subscriptions                  | An explicit action, not an edit side effect          |
-| Overage pricing                            | Invoicing                      | Nullable `plan_feature.overage_amount` (decision 10) |
-| Allowed currencies per tenant              | When a tenant asks             | A tenant setting (decision 9)                        |
-| Currency list in `@lofibill/contract`      | When the web app uses the SDK  | Move `currencies.ts` (decision 9)                    |
-| Idempotency keys                           | Subscriptions and usage events | Per those features (decision 12)                     |
-| Entitlement check and usage API            | Tenant API keys                | `/v1/entitlements/check` and `/v1/usage` routes      |
-| SDK guard and framework adapters           | After the check API            | `@lofibill/sdk` methods, Nest and Express adapters   |
+| Item                                       | When                | Change it needs                                      |
+| ------------------------------------------ | ------------------- | ---------------------------------------------------- |
+| Move subscribers to a plan's current terms | Plan change         | An explicit action, not an edit side effect          |
+| Overage pricing                            | Invoicing           | Nullable `plan_feature.overage_amount` (decision 10) |
+| Allowed currencies per tenant              | When a tenant asks  | A tenant setting (decision 9)                        |
+| Idempotency keys for usage events          | Usage               | Per that feature (decision 12)                       |
+| Entitlement check and usage API            | Usage               | `/v1/entitlements/check` and `/v1/usage` routes      |
+| SDK guard and framework adapters           | After the check API | `@lofibill/sdk` methods, Nest and Express adapters   |
