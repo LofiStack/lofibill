@@ -21,6 +21,7 @@ describe("plans and features (e2e, needs `pnpm api docker:up` and a migrated dat
 
   const cleanUp = async () => {
     const tenants = db.kysely.selectFrom("tenant").select("id").where("name", "like", `${PREFIX}%`);
+    await db.kysely.deleteFrom("flexprice_sync").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("plan_feature").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("plan").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("feature").where("tenant_id", "in", tenants).execute();

@@ -1,8 +1,14 @@
+import type { Queue } from "bullmq";
 import { DatabaseError } from "pg";
 
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 
+import type { Env } from "@/config/env.schema.js";
+import type { DatabaseService } from "@/database/database.service.js";
 import type { Feature } from "@/database/types/feature.table.js";
+import type { FlexpriceSyncRepository } from "@/modules/flexprice-sync/flexprice-sync.repository.js";
+import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import type { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import type { FeatureRepository } from "./feature.repository.js";
@@ -42,30 +48,110 @@ describe("FeatureService", () => {
     list: vi.fn(),
   };
   const tenantService = { findOne: vi.fn() };
+  const flexpriceSync = { markDirty: vi.fn(), dispatch: vi.fn() };
+  const db = { withTransaction: vi.fn() };
+  const trx = { trx: true };
+  const syncRow = { id: "sync-1", version: 1 };
   const service = new FeatureService(
     featureRepository as unknown as FeatureRepository,
-    tenantService as unknown as TenantService
+    tenantService as unknown as TenantService,
+    flexpriceSync as unknown as FlexpriceSyncService,
+    db as unknown as DatabaseService
   );
 
   beforeEach(() => {
     vi.resetAllMocks();
+    db.withTransaction.mockImplementation((fn: (t: unknown) => Promise<unknown>) => fn(trx));
+    flexpriceSync.markDirty.mockResolvedValue(syncRow);
+    flexpriceSync.dispatch.mockResolvedValue(undefined);
     tenantService.findOne.mockResolvedValue({ id: TENANT });
     featureRepository.findById.mockResolvedValue(row());
+  });
+
+  describe("flexprice sync", () => {
+    it("create marks the feature dirty inside the transaction and dispatches after it", async () => {
+      const order: string[] = [];
+      featureRepository.insert.mockResolvedValue(row());
+      flexpriceSync.markDirty.mockImplementation(async () => {
+        order.push("markDirty");
+        return syncRow;
+      });
+      db.withTransaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => {
+        const result = await fn(trx);
+        order.push("commit");
+        return result;
+      });
+      flexpriceSync.dispatch.mockImplementation(async () => {
+        order.push("dispatch");
+      });
+      await service.create(TENANT, { key: "api_calls", name: "API calls", type: "quota" });
+      expect(featureRepository.insert).toHaveBeenCalledWith(expect.anything(), trx);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "feature", ID, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+      expect(order).toEqual(["markDirty", "commit", "dispatch"]);
+    });
+
+    it("update marks dirty", async () => {
+      featureRepository.update.mockResolvedValue(row({ name: "New" }));
+      await service.update(TENANT, ID, { name: "New" });
+      expect(featureRepository.update).toHaveBeenCalledWith(TENANT, ID, { name: "New" }, trx);
+      expect(flexpriceSync.markDirty).toHaveBeenCalledWith(TENANT, "feature", ID, trx);
+      expect(flexpriceSync.dispatch).toHaveBeenCalledWith(syncRow);
+    });
+
+    it("archive does not mark dirty", async () => {
+      featureRepository.update.mockResolvedValue(row({ status: "Archived" }));
+      await service.archive(TENANT, ID);
+      await service.unarchive(TENANT, ID);
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("update of only the unit does not mark dirty", async () => {
+      featureRepository.update.mockResolvedValue(row({ unit: "call" }));
+      await service.update(TENANT, ID, { unit: "call" });
+      expect(flexpriceSync.markDirty).not.toHaveBeenCalled();
+      expect(flexpriceSync.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("a failing dispatch does not fail the request", async () => {
+      // A real FlexpriceSyncService whose queue rejects: dispatch must swallow it.
+      const queue = { add: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) };
+      const real = new FlexpriceSyncService(
+        { markDirty: vi.fn().mockResolvedValue(syncRow) } as unknown as FlexpriceSyncRepository,
+        queue as unknown as Queue,
+        { get: () => true } as unknown as ConfigService<Env, true>
+      );
+      const failing = new FeatureService(
+        featureRepository as unknown as FeatureRepository,
+        tenantService as unknown as TenantService,
+        real,
+        db as unknown as DatabaseService
+      );
+      featureRepository.insert.mockResolvedValue(row());
+      await expect(
+        failing.create(TENANT, { key: "api_calls", name: "API calls", type: "quota" })
+      ).resolves.toMatchObject({ id: ID });
+      expect(queue.add).toHaveBeenCalled();
+    });
   });
 
   describe("create", () => {
     it("inserts the feature in the tenant with nulls for missing optional fields", async () => {
       featureRepository.insert.mockResolvedValue(row({ type: "flag", key: "sso", unit: null }));
       await service.create(TENANT, { key: "sso", name: "SSO", type: "flag" });
-      expect(featureRepository.insert).toHaveBeenCalledWith({
-        tenant_id: TENANT,
-        key: "sso",
-        name: "SSO",
-        description: null,
-        type: "flag",
-        unit: null,
-        archived_at: null,
-      });
+      expect(featureRepository.insert).toHaveBeenCalledWith(
+        {
+          tenant_id: TENANT,
+          key: "sso",
+          name: "SSO",
+          description: null,
+          type: "flag",
+          unit: null,
+          archived_at: null,
+        },
+        trx
+      );
     });
 
     it("404s for an unknown tenant without inserting", async () => {
@@ -90,7 +176,7 @@ describe("FeatureService", () => {
       await expect(service.update(TENANT, ID, { name: "Requests" })).resolves.toMatchObject({
         name: "Requests",
       });
-      expect(featureRepository.update).toHaveBeenCalledWith(TENANT, ID, { name: "Requests" });
+      expect(featureRepository.update).toHaveBeenCalledWith(TENANT, ID, { name: "Requests" }, trx);
     });
 
     it("400s when setting a unit on a flag, but lets it be cleared", async () => {

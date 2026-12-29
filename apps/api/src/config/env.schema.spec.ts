@@ -101,3 +101,60 @@ describe("envSchema SESSION_*", () => {
     expect(envSchema.safeParse({ ...insecure, NODE_ENV: "production" }).success).toBe(false);
   });
 });
+
+describe("envSchema FLEXPRICE_*", () => {
+  const key = Buffer.alloc(32, 7).toString("base64");
+
+  it("defaults sync to disabled", () => {
+    const env = envSchema.parse(valid);
+    expect(env).toMatchObject({
+      FLEXPRICE_SYNC_ENABLED: false,
+      FLEXPRICE_API_URL: "https://us.api.flexprice.io/v1",
+    });
+    expect(env.FLEXPRICE_KEY_ENCRYPTION_KEY).toBeUndefined();
+  });
+
+  it("rejects FLEXPRICE_SYNC_ENABLED=true without an encryption key", () => {
+    expect(envSchema.safeParse({ ...valid, FLEXPRICE_SYNC_ENABLED: "true" }).success).toBe(false);
+  });
+
+  it("rejects an encryption key that is not 32 bytes of base64", () => {
+    for (const bad of [
+      "short",
+      Buffer.alloc(16).toString("base64"),
+      Buffer.alloc(33).toString("base64"),
+    ]) {
+      expect(envSchema.safeParse({ ...valid, FLEXPRICE_KEY_ENCRYPTION_KEY: bad }).success).toBe(
+        false
+      );
+    }
+  });
+
+  it("accepts a 32 byte base64 key", () => {
+    const env = { ...valid, FLEXPRICE_SYNC_ENABLED: "true", FLEXPRICE_KEY_ENCRYPTION_KEY: key };
+    expect(envSchema.parse(env).FLEXPRICE_KEY_ENCRYPTION_KEY).toBe(key);
+  });
+
+  it("defaults auto-provisioning off with a test-only email domain", () => {
+    expect(envSchema.parse(valid)).toMatchObject({
+      FLEXPRICE_AUTO_PROVISION: false,
+      FLEXPRICE_PROVISION_EMAIL_DOMAIN: "tenants.lofibill.test",
+    });
+  });
+
+  it("rejects FLEXPRICE_AUTO_PROVISION=true without sync enabled", () => {
+    const result = envSchema.safeParse({ ...valid, FLEXPRICE_AUTO_PROVISION: "true" });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["FLEXPRICE_AUTO_PROVISION"]);
+  });
+
+  it("accepts FLEXPRICE_AUTO_PROVISION=true with sync enabled and a key", () => {
+    const env = {
+      ...valid,
+      FLEXPRICE_SYNC_ENABLED: "true",
+      FLEXPRICE_AUTO_PROVISION: "true",
+      FLEXPRICE_KEY_ENCRYPTION_KEY: key,
+    };
+    expect(envSchema.parse(env).FLEXPRICE_AUTO_PROVISION).toBe(true);
+  });
+});

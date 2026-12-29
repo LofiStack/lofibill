@@ -6,6 +6,7 @@ allowBuilds:
   "@scarf/scarf": false
   sharp: false
   unrs-resolver: false
+  msgpackr-extract: false
 
 catalog:
   zod: ^4.6.7

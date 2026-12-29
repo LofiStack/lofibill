@@ -76,6 +76,29 @@ export const envSchema = z
       .transform((email) => email.toLowerCase())
       .default(DEFAULT_SEED_SUPERADMIN.email),
     SEED_SUPERADMIN_PASSWORD: z.string().min(8).default(DEFAULT_SEED_SUPERADMIN.password),
+    /** Push features, plans (price and entitlements) and accounts to Flexprice (BullMQ worker). */
+    FLEXPRICE_SYNC_ENABLED: z.stringbool().default(false),
+    FLEXPRICE_API_URL: z.url().default("https://us.api.flexprice.io/v1"),
+    /** Base64 of exactly 32 bytes (AES-256). Encrypts the per-tenant Flexprice API keys. */
+    FLEXPRICE_KEY_ENCRYPTION_KEY: z
+      .string()
+      .refine(
+        (value) => Buffer.from(value, "base64").length === 32,
+        "must be base64 of exactly 32 bytes"
+      )
+      .optional(),
+    /** Create a Flexprice tenant (and store its API key) when a tenant is created. */
+    FLEXPRICE_AUTO_PROVISION: z.stringbool().default(false),
+    /** Login emails for the Flexprice tenants lofibill creates are `tenant-<id>@<this domain>`. */
+    FLEXPRICE_PROVISION_EMAIL_DOMAIN: z.string().min(3).default("tenants.lofibill.test"),
+  })
+  .refine((env) => !env.FLEXPRICE_SYNC_ENABLED || env.FLEXPRICE_KEY_ENCRYPTION_KEY, {
+    path: ["FLEXPRICE_KEY_ENCRYPTION_KEY"],
+    message: "is required when FLEXPRICE_SYNC_ENABLED is true",
+  })
+  .refine((env) => !env.FLEXPRICE_AUTO_PROVISION || env.FLEXPRICE_SYNC_ENABLED, {
+    path: ["FLEXPRICE_AUTO_PROVISION"],
+    message: "requires FLEXPRICE_SYNC_ENABLED=true",
   })
   .refine((env) => env.NODE_ENV !== "production" || env.RATE_LIMIT_ENABLED, {
     path: ["RATE_LIMIT_ENABLED"],
