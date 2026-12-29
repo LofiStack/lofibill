@@ -122,6 +122,21 @@ describe("createLofibillClient", () => {
     });
   });
 
+  it.each([undefined, {}, { idempotencyKey: "" }, { idempotencyKey: "  " }])(
+    "rejects subscriptions.create() with options %j before any request",
+    async (options) => {
+      const { fetch } = setup(json(subscription, { status: 201 }));
+      const client = createLofibillClient({ apiKey: "lb_x", baseUrl: "https://api.test", fetch });
+      // What a plain JavaScript caller can do.
+      const create = client.subscriptions.create as (...args: unknown[]) => Promise<unknown>;
+
+      await expect(create({ customer_id: ID, plan_id: ID }, options)).rejects.toThrow(
+        new TypeError("idempotencyKey is required")
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
   it("returns a status added after the client was built", async () => {
     const { client } = clientFor(json({ ...subscription, status: "PastDue" }));
 
