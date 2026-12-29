@@ -1,6 +1,6 @@
 # Flexprice API notes
 
-Everything here comes from the Flexprice Go source (a local checkout of `github.com/flexprice/flexprice` at `a05dd163`, `Merge pull request #3716`), read from `internal/api/dto`, `internal/types`, `internal/api/router.go`, `internal/errors` and `internal/repository/ent`. **No live call was made** for them, except in the sections that say they were checked live (Subscriptions, Tenant provisioning). The others are `UNVERIFIED against a live tenant`; the hosted Flexprice may differ from this checkout. Later tasks (5, 7, 9, 10, 11) transcribe these field names, so re-check the items below before relying on them.
+Unless a section says it was checked live, it comes from the Flexprice Go source (a local checkout of `github.com/flexprice/flexprice` at `a05dd163`, `Merge pull request #3716`), read from `internal/api/dto`, `internal/types`, `internal/api/router.go`, `internal/errors` and `internal/repository/ent`. What comes from the source is `UNVERIFIED against a live tenant`; only Subscriptions and Tenant provisioning were checked live. The hosted Flexprice may differ from this checkout. Later tasks (5, 7, 9, 10, 11) transcribe these field names, so re-check the items below before relying on them.
 
 Auth: the API key goes in the `x-api-key` header (default of `config.Auth.Header`). Errors are JSON `{ "code", "message", "http_status_code", "details" }` (`internal/errors/dto.go`). List and search responses are `{ "items": [...], "pagination": { "total", "limit", "offset" } }`. Every resource's id is the `id` field in its response.
 
@@ -164,6 +164,7 @@ What lofibill does (Task 11), from the source, UNVERIFIED live:
 Follow-ups:
 
 - Reject an unsupported quota reset or an unlimited capacity when it is written (or show the failed sync to staff). Today the staff API accepts it and only the plan's sync fails, permanently.
+- Reject an unsupported billing interval (every 2 weeks, say) when a plan is written. Today the staff API accepts it, and the plan's sync and its subscriptions' fail permanently.
 - A change to a plan's interval strands its quotas: a `month` quota on a plan that becomes annual (or a `day` quota whose plan stops being daily) makes the plan's sync fail until the quota is changed too.
 - `limit_value` 0 needs live verification on the legacy (non-grant) path: Flexprice's update reads `usage_limit: 0` as "no limit", and a create with 0 may also read as unlimited.
 - The key a tenant pastes must belong to the same Flexprice tenant as before. The sync rows hold that tenant's ids (`flexprice_id`, `meta`), so a key for another Flexprice tenant would update ids that don't exist there. Switching tenants needs those reset first, which is not built.
@@ -204,6 +205,8 @@ Checked live against the local self-hosted Flexprice (2026-12-24), not against a
 - An inline `line_items` price is a 400 when the subscription has a trial. Don't use it.
 - `collection_method: "send_invoice"` with `payment_behavior: "default_active"` gives `active` (or `trialing`) and a finalized, unpaid invoice. No charge is attempted.
 - A backdated `start_date` is accepted and invoices the first period from that date. From its source, the billing job then invoices each elapsed period; that part was not observed.
+- Replacing and terminating a plan's price leaves existing subscriptions billed at their signup amount in the next period, with and without `override_line_items` (observed on the local instance, 2026-12-29).
+- Automatic renewals need Temporal's search attributes registered. On the local instance `ProcessSubscriptionBillingWorkflow` retries forever with "Namespace default has no mapping defined for search attribute SubscriptionID" (2026-12-29). The attributes are in `internal/temporal/searchattr/search_attributes.go` in the Flexprice repo.
 
 Known ceiling: the syncer searches by lookup key before creating, but if Flexprice commits a create after our 10 second timeout and the retry's search still misses it, a second subscription is created.
 

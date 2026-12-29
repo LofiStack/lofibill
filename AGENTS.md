@@ -1,6 +1,6 @@
 # AGENTS.md
 
-pnpm monorepo (`pnpm@12`, Node >= 20). All code is ESM TypeScript.
+pnpm monorepo (`pnpm@12`, Node >= 22.18, which tsdown needs). All code is ESM TypeScript.
 
 Conventions for commits, TypeScript, API design, testing and security are in `docs/engineering/` (start with its `README.md`). Follow them for any change.
 
@@ -73,10 +73,17 @@ A tenant has a live API key (`lb_...`) and a sandbox one (`lb_test_...`), each 2
 - Each tenant's features, accounts, plans (with price and entitlements) and subscriptions are pushed to its own Flexprice tenant, whose key staff paste in (`PUT /v1/tenants/:tenantId/flexprice/api-key`, stored encrypted). Off unless `FLEXPRICE_SYNC_ENABLED=true`.
 - Postgres is the truth: one `flexprice_sync` row per entity (`src/modules/flexprice-sync`). The write path calls `markDirty` inside its transaction and `dispatch` after the commit.
 - A BullMQ worker (`src/modules/flexprice`, `FlexpriceSyncRunner`) claims the row and runs the entity type's `Syncer`. A sweeper re-dispatches due rows every 15 seconds, so a lost job or a flushed Redis only delays a sync.
-- Retries and backoff live in Postgres (`attempts`, `next_attempt_at`), not in BullMQ. Auth and validation errors fail the row; staff retry it, and saving a key requeues the tenant's rows.
-- Not synced yet: archiving features and plans, closing accounts, usage, invoices and webhooks. Known gaps are in `docs/plan/flexprice-api-notes.md` (Follow-ups).
-- A subscription is pushed once, after its account and plan, billed at the price it started on and as `send_invoice` (Flexprice collects nothing). Its entitlement snapshot is not sent.
-- With `FLEXPRICE_AUTO_PROVISION=true` (needs sync on), `POST /tenants` also creates the tenant's Flexprice tenant: it saves a `tenant` sync row in its transaction, and the worker's `TenantSyncer` calls Flexprice's public `POST /auth/signup`, lists `/environments`, makes an API key (`POST /secrets/api/keys`) and stores it encrypted through `FlexpriceService.saveKey`. No admin credential is needed. The tenant row runs without a stored key; every other row still waits for one. The customer only ever gets lofibill's `lb_` keys, never the Flexprice key. `POST /v1/tenants/:tenantId/flexprice/provision` does it for a tenant that has none, and `.../rotate-key` replaces the key of a tenant lofibill provisioned (new key first, then the old `lofibill-*` keys are deleted).
+- Retries and backoff live in Postgres (`attempts`, `next_attempt_at`), not in BullMQ. Auth and validation errors fail the row; staff retry it, and saving a key requeues the tenant's rows. A row whose parent (feature, plan or account) has failed fails too, and is requeued when that parent syncs.
+- Not synced yet: archiving features and plans, closing accounts, usage, invoices and webhooks. Known gaps are in `docs/plan/flexprice-api-notes.md` (Follow-ups and Subscriptions).
+- A subscription is pushed once, after its account and plan, billed at the price it started on and as `send_invoice` (Flexprice collects nothing). Its entitlement snapshot is not sent. If the plan's billing period changes before that first push (sync was off, or the tenant had no key for a while), the row fails permanently: Flexprice can override a price's amount but not its period.
+- Deploying the release that adds subscription sync: migrate first. With sync enabled, replace all instances without overlap, because an older worker permanently fails `subscription` rows (from this release on, a worker puts off types it doesn't know). The same goes for a rollback. To requeue rows an old worker failed:
+
+  ```sql
+  update flexprice_sync set status='pending', attempts=0, last_error=null, next_attempt_at=now()
+  where status='failed' and last_error like 'No syncer for %';
+  ```
+
+- With `FLEXPRICE_AUTO_PROVISION=true` (needs sync on), `POST /tenants` also creates the tenant's Flexprice tenant: it saves a `tenant` sync row in its transaction, and the worker's `TenantSyncer` calls Flexprice's public `POST /auth/signup`, lists `/environments`, makes an API key (`POST /secrets/api/keys`) and stores it encrypted through `FlexpriceService.saveKey`. No admin credential is needed. The tenant row runs without a stored key; every other row still waits for one. The tenant only ever gets lofibill's `lb_` keys, never the Flexprice key. `POST /v1/tenants/:tenantId/flexprice/provision` does it for a tenant that has none, and `.../rotate-key` replaces the key of a tenant lofibill provisioned (new key first, then the old `lofibill-*` keys are deleted).
 - Provisioned Flexprice logins are `tenant-<id>@FLEXPRICE_PROVISION_EMAIL_DOMAIN` with a password derived from `FLEXPRICE_KEY_ENCRYPTION_KEY` and the tenant id (`flexprice/provisioning.ts`), so nothing extra is stored. **Back that key up outside the database**: losing it loses every stored Flexprice key and the logins that rotation and crash recovery need. It works against a self-hosted Flexprice with email/password auth only; a Supabase-backed or hosted one may refuse signup. A crash after Flexprice makes a key but before it is saved leaves one unused `lofibill-<attempt>` key behind.
 - e2e must run with no dev API running on the same Postgres and Redis: its sync worker would take the e2e jobs.
 - A new synced entity needs a `markDirty` in its write path, a `Syncer`, and an entry in `syncers` (`flexprice.module.ts`).

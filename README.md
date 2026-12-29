@@ -15,7 +15,7 @@ A billing and subscription platform, built as a pnpm monorepo.
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 22.18 or newer (the SDK build, tsdown, needs it)
 - pnpm 12
 - Docker, for the local database and cache
 
