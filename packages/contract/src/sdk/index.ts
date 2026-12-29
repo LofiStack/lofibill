@@ -3,5 +3,6 @@
  * `@lofibill/sdk` may import. Staff routes (session cookie) live in `../staff`.
  */
 export * from "./account.js";
+export * from "./customer.js";
 export * from "./health.js";
 export * from "./plan.js";

@@ -30,6 +30,7 @@ export const cleanUpTenants = async (db: DatabaseService) => {
   await db.kysely.deleteFrom("plan_feature").where("tenant_id", "in", tenants).execute();
   await db.kysely.deleteFrom("plan").where("tenant_id", "in", tenants).execute();
   await db.kysely.deleteFrom("feature").where("tenant_id", "in", tenants).execute();
+  await db.kysely.deleteFrom("account").where("tenant_id", "in", tenants).execute();
   await db.kysely.deleteFrom("tenant").where("id", "in", tenants).execute();
   created.length = 0;
 };
