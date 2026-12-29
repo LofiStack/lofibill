@@ -116,6 +116,7 @@ describe("PlanService", () => {
     delete: vi.fn(),
     listByPlan: vi.fn(),
     findOne: vi.fn(),
+    listByPlans: vi.fn(),
   };
   const featureService = { findForGrant: vi.fn(), exists: vi.fn() };
   const tenantService = { findOne: vi.fn() };
@@ -327,6 +328,49 @@ describe("PlanService", () => {
       duplicate.constraint = "plan_tenant_id_code_key";
       planRepository.insert.mockRejectedValue(duplicate);
       await expect(service.create(TENANT, input())).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe("listCatalog", () => {
+    const SECOND = "0197e0a8-5b1c-7c3a-9d2e-4f5a6b7c8d9f";
+    const EXTRA = "0197e0a8-5b1c-7c3a-9d2e-4f5a6b7c8da0";
+
+    it("listCatalog returns active plans with their entitlements", async () => {
+      planRepository.list.mockResolvedValue([plan(), plan({ id: SECOND, code: "team" })]);
+      planFeatureRepository.listByPlans.mockResolvedValue([
+        entitlementRow(),
+        entitlementRow({ plan_id: SECOND, key: "sso", name: "SSO", type: "flag", ...flagTerms }),
+      ]);
+
+      const result = await service.listCatalog(TENANT, { limit: 20 });
+
+      expect(planRepository.list).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        status: "Active",
+        limit: 21,
+        cursor: undefined,
+      });
+      expect(result.data.map((p) => p.features.map((f) => f.key))).toEqual([
+        ["api_calls"],
+        ["sso"],
+      ]);
+      expect(result.data[0]).not.toHaveProperty("tenant_id");
+      expect(result.data[0]).not.toHaveProperty("status");
+      expect(result.next_cursor).toBeNull();
+    });
+
+    it("listCatalog reads entitlements once for the page", async () => {
+      planRepository.list.mockResolvedValue([plan(), plan({ id: SECOND }), plan({ id: EXTRA })]);
+      planFeatureRepository.listByPlans.mockResolvedValue([]);
+
+      const result = await service.listCatalog(TENANT, { limit: 2 });
+
+      expect(planFeatureRepository.listByPlans).toHaveBeenCalledExactlyOnceWith(TENANT, [
+        PLAN,
+        SECOND,
+      ]);
+      expect(result.data).toHaveLength(2);
+      expect(result.next_cursor).toBe(SECOND);
     });
   });
 

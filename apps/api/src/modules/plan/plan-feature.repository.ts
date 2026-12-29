@@ -70,6 +70,20 @@ export class PlanFeatureRepository {
       .execute();
   }
 
+  /** Like `listByPlan`, for a whole page of plans at once. */
+  async listByPlans(tenantId: string, planIds: string[]): Promise<PlanFeatureWithFeature[]> {
+    if (planIds.length === 0) return [];
+    return this.databaseService.kysely
+      .selectFrom("plan_feature")
+      .innerJoin("feature", "feature.id", "plan_feature.feature_id")
+      .selectAll("plan_feature")
+      .select(["feature.key", "feature.name", "feature.type"])
+      .where("plan_feature.tenant_id", "=", tenantId)
+      .where("plan_feature.plan_id", "in", planIds)
+      .orderBy("feature.key")
+      .execute();
+  }
+
   findOne(
     tenantId: string,
     planId: string,

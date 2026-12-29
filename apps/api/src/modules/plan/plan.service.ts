@@ -18,12 +18,15 @@ import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import { type Entitlement, validateEntitlementTerms } from "./entitlement.js";
 import {
+  type CatalogPlanList,
   type CreatePlan,
   type EntitlementTermsInput,
+  type ListCatalogPlans,
   type ListPlansQuery,
   type PlanDetailResponse,
   type PlanEntitlementResponse,
   type PlanListResponse,
+  toCatalogPlan,
   toPlanDetailResponse,
   toPlanEntitlementResponse,
   toPlanResponse,
@@ -126,6 +129,34 @@ export class PlanService {
     const last = page.at(-1);
     return {
       data: page.map(toPlanResponse),
+      next_cursor: rows.length > limit && last ? last.id : null,
+    };
+  }
+
+  /** The active plans with their entitlements, as the tenant's own app reads them. */
+  async listCatalog(
+    tenantId: string,
+    { limit, cursor }: ListCatalogPlans
+  ): Promise<CatalogPlanList> {
+    const rows = await this.planRepository.list({
+      tenantId,
+      status: "Active",
+      limit: limit + 1,
+      cursor,
+    });
+    const page = rows.slice(0, limit);
+    const entitlements = await this.planFeatureRepository.listByPlans(
+      tenantId,
+      page.map((plan) => plan.id)
+    );
+    const last = page.at(-1);
+    return {
+      data: page.map((plan) =>
+        toCatalogPlan(
+          plan,
+          entitlements.filter((row) => row.plan_id === plan.id)
+        )
+      ),
       next_cursor: rows.length > limit && last ? last.id : null,
     };
   }
