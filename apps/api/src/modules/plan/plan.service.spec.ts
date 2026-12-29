@@ -108,6 +108,7 @@ describe("PlanService", () => {
     update: vi.fn(),
     findById: vi.fn(),
     findByIdForUpdate: vi.fn(),
+    findByIdForShare: vi.fn(),
     list: vi.fn(),
   };
   const planFeatureRepository = {
@@ -512,6 +513,35 @@ describe("PlanService", () => {
       await expect(service.removeEntitlement(TENANT, PLAN, QUOTA)).rejects.toBeInstanceOf(
         NotFoundException
       );
+    });
+  });
+
+  describe("snapshotForSubscription", () => {
+    const snapshot = () => service.snapshotForSubscription(TENANT, PLAN, trx as never);
+
+    it("reads the plan under a share lock, then its entitlements in the same transaction", async () => {
+      const entitlements = [entitlementRow()];
+      planRepository.findByIdForShare.mockResolvedValue(plan());
+      planFeatureRepository.listByPlan.mockResolvedValue(entitlements);
+
+      await expect(snapshot()).resolves.toEqual({ plan: plan(), entitlements });
+      expect(planRepository.findByIdForShare).toHaveBeenCalledWith(TENANT, PLAN, trx);
+      expect(planFeatureRepository.listByPlan).toHaveBeenCalledWith(TENANT, PLAN, trx);
+      expect(planRepository.findByIdForShare).toHaveBeenCalledBefore(
+        planFeatureRepository.listByPlan
+      );
+    });
+
+    it("404s for an unknown plan", async () => {
+      planRepository.findByIdForShare.mockResolvedValue(undefined);
+      await expect(snapshot()).rejects.toThrow(new NotFoundException("Plan not found"));
+    });
+
+    it("409s for an archived plan", async () => {
+      planRepository.findByIdForShare.mockResolvedValue(
+        plan({ status: "Archived", archived_at: NOW })
+      );
+      await expect(snapshot()).rejects.toThrow(new ConflictException("The plan is archived"));
     });
   });
 

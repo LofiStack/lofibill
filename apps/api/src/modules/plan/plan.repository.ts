@@ -77,6 +77,21 @@ export class PlanRepository {
       .executeTakeFirst();
   }
 
+  /** Share-locks the row: an edit or archive waits for this transaction, other readers don't. */
+  findByIdForShare(
+    tenantId: string,
+    id: string,
+    executor: Kysely<Database>
+  ): Promise<Plan | undefined> {
+    return executor
+      .selectFrom("plan")
+      .selectAll()
+      .where("tenant_id", "=", tenantId)
+      .where("id", "=", id)
+      .forShare()
+      .executeTakeFirst();
+  }
+
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({
     tenantId,

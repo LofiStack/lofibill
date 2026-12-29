@@ -33,14 +33,14 @@ import {
   type UpdatePlan,
 } from "./plan.dto.js";
 import { PlanRepository } from "./plan.repository.js";
-import { PlanFeatureRepository } from "./plan-feature.repository.js";
+import { PlanFeatureRepository, type PlanFeatureWithFeature } from "./plan-feature.repository.js";
 
 const CODE_CONSTRAINT = "plan_tenant_id_code_key";
 
 /**
  * A tenant's pricing plans and what each one grants. Plans are archived, never deleted, and an
- * archived plan can't be edited. Until subscriptions exist (which will copy a plan's terms when
- * they start), an active plan is freely editable.
+ * archived plan can't be edited. An active plan is freely editable: a subscription copies its terms
+ * when it starts, so an edit only reaches later ones.
  */
 @Injectable()
 export class PlanService {
@@ -239,8 +239,8 @@ export class PlanService {
   }
 
   /**
-   * The plan's entitlements keyed by feature key: what the future check endpoint (or the
-   * subscription snapshot) reads. Default deny: a key missing from the result is not included.
+   * The plan's entitlements keyed by feature key: what the future check endpoint reads. Default
+   * deny: a key missing from the result is not included.
    */
   async getEntitlements(tenantId: string, planId: string): Promise<Record<string, Entitlement>> {
     const plan = await this.planRepository.findById(tenantId, planId);
@@ -258,6 +258,22 @@ export class PlanService {
         },
       ])
     );
+  }
+
+  /**
+   * The plan and its entitlements, for a new subscription to copy. The plan stays share-locked for
+   * the rest of the caller's transaction, so no edit lands between reading the two.
+   */
+  async snapshotForSubscription(
+    tenantId: string,
+    planId: string,
+    executor: Kysely<Database>
+  ): Promise<{ plan: Plan; entitlements: PlanFeatureWithFeature[] }> {
+    const plan = await this.planRepository.findByIdForShare(tenantId, planId, executor);
+    if (!plan) throw new NotFoundException("Plan not found");
+    if (plan.status === "Archived") throw new ConflictException("The plan is archived");
+    const entitlements = await this.planFeatureRepository.listByPlan(tenantId, planId, executor);
+    return { plan, entitlements };
   }
 
   private async setStatus(

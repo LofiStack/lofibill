@@ -1,7 +1,11 @@
+import type { Kysely } from "kysely";
+
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
 import { isUniqueViolation } from "@/database/errors.js";
+import type { Account } from "@/database/types/account.table.js";
 import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
@@ -91,6 +95,20 @@ export class AccountService {
       if (current.closed_at) return;
       await this.accountRepository.update(tenantId, id, { closed_at: new Date() }, trx);
     });
+  }
+
+  /**
+   * Locks the account for the rest of the caller's transaction, so its subscriptions are created one
+   * at a time and it can't be closed meanwhile. The caller checks whether it is closed.
+   */
+  async lockForSubscription(
+    tenantId: string,
+    id: string,
+    executor: Kysely<Database>
+  ): Promise<Account> {
+    const account = await this.accountRepository.findByIdForUpdate(tenantId, id, executor);
+    if (!account) throw new NotFoundException("Customer not found");
+    return account;
   }
 
   /** A duplicate email is the caller's 409. */

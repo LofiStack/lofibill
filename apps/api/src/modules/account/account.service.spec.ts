@@ -247,6 +247,22 @@ describe("AccountService", () => {
     });
   });
 
+  describe("lockForSubscription", () => {
+    it("locks the row in the caller's transaction and returns it, closed or not", async () => {
+      const closed = row({ closed_at: new Date() });
+      accountRepository.findByIdForUpdate.mockResolvedValue(closed);
+      await expect(service.lockForSubscription(TENANT, ID, trx as never)).resolves.toBe(closed);
+      expect(accountRepository.findByIdForUpdate).toHaveBeenCalledWith(TENANT, ID, trx);
+    });
+
+    it("404s for an unknown account, called a customer", async () => {
+      accountRepository.findByIdForUpdate.mockResolvedValue(undefined);
+      await expect(service.lockForSubscription(TENANT, ID, trx as never)).rejects.toThrow(
+        new NotFoundException("Customer not found")
+      );
+    });
+  });
+
   describe("close", () => {
     it("marks the row closed", async () => {
       await service.close(TENANT, ID);
