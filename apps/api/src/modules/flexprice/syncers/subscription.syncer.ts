@@ -4,6 +4,7 @@ import { isCurrencyCode } from "@lofibill/contract/common";
 
 import type { FlexpriceSubscriptionBody } from "@/modules/flexprice/flexprice.client.js";
 import {
+  fingerprintBillingPeriod,
   priceFingerprint,
   toBillingPeriod,
   toFlexpriceAmount,
@@ -68,6 +69,10 @@ export class SubscriptionSyncer implements Syncer {
       throw new UnsupportedMappingError(
         "the plan's billing period changed before this subscription synced"
       );
+    }
+    // The plan is back at this period but Flexprice's price isn't yet: wait for the plan to sync.
+    if (fingerprintBillingPeriod(heldFingerprint) !== billingPeriod) {
+      throw new ParentNotSyncedError("plan", subscription.plan_id);
     }
     if (!isCurrencyCode(subscription.currency)) {
       throw new UnsupportedMappingError(`unsupported currency: ${subscription.currency}`);

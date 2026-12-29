@@ -19,10 +19,13 @@ const ACCOUNT_ID = "0197e0a8-0000-7000-8000-000000000002";
 const PLAN_ID = "0197e0a8-0000-7000-8000-000000000003";
 const ID = "0197e0a8-0000-7000-8000-000000000004";
 
-const terms = {
+const terms: Pick<
+  Subscription,
+  "currency" | "amount" | "billing_interval" | "interval_count" | "trial_days"
+> = {
   currency: "USD",
   amount: 2900,
-  billing_interval: "month" as const,
+  billing_interval: "month",
   interval_count: 3,
   trial_days: 14,
 };
@@ -152,6 +155,16 @@ describe("SubscriptionSyncer", () => {
       )
     );
     expect(planService.findOne).toHaveBeenCalledWith(TENANT, PLAN_ID);
+    expectNoClientCall();
+  });
+
+  it("defers when the price Flexprice holds has another billing period than the plan now", async () => {
+    // The plan was edited from yearly to monthly after its sync row was read.
+    const monthly = { billing_interval: "month", interval_count: 1 } as const;
+    subscriptionService.findRow.mockResolvedValue(subscription(monthly));
+    planService.findOne.mockResolvedValue(plan(monthly));
+    syncRowOf.mockResolvedValue(planRow({ billing_interval: "year", interval_count: 1 }));
+    await expect(syncer.sync(ctx())).rejects.toEqual(new ParentNotSyncedError("plan", PLAN_ID));
     expectNoClientCall();
   });
 

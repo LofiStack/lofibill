@@ -50,3 +50,9 @@ export function priceFingerprint(plan: PriceTerms): string {
     plan.trial_days,
   ].join(":");
 }
+
+/** The billing period of the price a `priceFingerprint` describes. */
+export function fingerprintBillingPeriod(fingerprint: string) {
+  const [, , interval, count] = fingerprint.split(":");
+  return PERIODS[`${interval} ${count}`];
+}

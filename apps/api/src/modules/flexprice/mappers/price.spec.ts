@@ -1,4 +1,9 @@
-import { priceFingerprint, toBillingPeriod, toFlexpriceAmount } from "./price.js";
+import {
+  fingerprintBillingPeriod,
+  priceFingerprint,
+  toBillingPeriod,
+  toFlexpriceAmount,
+} from "./price.js";
 
 describe("toFlexpriceAmount", () => {
   it.each([
@@ -64,5 +69,25 @@ describe("priceFingerprint", () => {
     ] as const) {
       expect(priceFingerprint({ ...plan, ...change })).not.toBe(base);
     }
+  });
+});
+
+describe("fingerprintBillingPeriod", () => {
+  const terms = { amount: 2900, currency: "USD", trial_days: 14 };
+
+  it.each([
+    ["month", 1, "MONTHLY"],
+    ["month", 3, "QUARTERLY"],
+    ["year", 1, "ANNUAL"],
+  ] as const)(
+    "reads %s x%i back from a fingerprint",
+    (billing_interval, interval_count, period) => {
+      const fingerprint = priceFingerprint({ ...terms, billing_interval, interval_count });
+      expect(fingerprintBillingPeriod(fingerprint)).toBe(period);
+    }
+  );
+
+  it("is undefined for a string that isn't a fingerprint", () => {
+    expect(fingerprintBillingPeriod("old")).toBeUndefined();
   });
 });
