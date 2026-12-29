@@ -179,6 +179,9 @@ describe("flexprice tenant provisioning (e2e, needs `pnpm api docker:up` and a m
     vi.stubEnv("FLEXPRICE_SYNC_ENABLED", "true");
     vi.stubEnv("FLEXPRICE_AUTO_PROVISION", "true");
     vi.stubEnv("FLEXPRICE_API_URL", `http://127.0.0.1:${port}/v1`);
+    // A Redis database of its own: the suites run in parallel, and `obliterate` fails when another
+    // suite obliterates the same queue.
+    vi.stubEnv("REDIS_URL", `${process.env.REDIS_URL}/2`);
     vi.spyOn(FlexpriceSyncProcessor.prototype, "onApplicationBootstrap").mockImplementation(
       () => {}
     );

@@ -205,6 +205,9 @@ describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migra
     // Read when AppModule is imported, hence the dynamic import below.
     vi.stubEnv("FLEXPRICE_SYNC_ENABLED", "true");
     vi.stubEnv("FLEXPRICE_API_URL", `http://127.0.0.1:${port}/v1`);
+    // A Redis database of its own: the suites run in parallel, and `obliterate` fails when another
+    // suite obliterates the same queue.
+    vi.stubEnv("REDIS_URL", `${process.env.REDIS_URL}/1`);
     // No live worker and no sweeper schedule: the tests drive both, so each step is awaited and
     // nothing here syncs rows that other suites (running in parallel) own.
     vi.spyOn(FlexpriceSyncProcessor.prototype, "onApplicationBootstrap").mockImplementation(
