@@ -259,7 +259,8 @@ describe("flexprice tenant provisioning (e2e, needs `pnpm api docker:up` and a m
 
     await db.kysely
       .updateTable("flexprice_sync")
-      .set({ next_attempt_at: new Date() })
+      // A second ago: Postgres decides what is due, and its clock can run behind this one.
+      .set({ next_attempt_at: new Date(Date.now() - 1000) })
       .where("tenant_id", "=", tenantId)
       .execute();
     await drain(tenantId);
