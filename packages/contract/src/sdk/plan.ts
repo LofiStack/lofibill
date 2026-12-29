@@ -1,12 +1,6 @@
 import { z } from "zod";
 
-import {
-  BILLING_INTERVALS,
-  ENFORCEMENTS,
-  FEATURE_TYPES,
-  MAX_PAGE_SIZE,
-  RESET_PERIODS,
-} from "../common/index.js";
+import { MAX_PAGE_SIZE } from "../common/index.js";
 
 export const listCatalogPlansQuerySchema = z
   .strictObject({
@@ -17,15 +11,26 @@ export const listCatalogPlansQuerySchema = z
   .meta({ id: "ListCatalogPlansQuery" });
 export type ListCatalogPlansQuery = z.input<typeof listCatalogPlansQuerySchema>;
 
+// Fields with a fixed set of values aren't enums in these responses, so a client built before a value
+// was added still accepts it.
 const catalogEntitlementSchema = z
   .object({
     key: z.string(),
     name: z.string(),
-    type: z.enum(FEATURE_TYPES),
+    type: z.string().meta({
+      description: "`flag`, `quota` or `capacity`. More may be added.",
+      example: "quota",
+    }),
     is_enabled: z.boolean(),
     limit_value: z.number().int().nullable().meta({ description: "Null is unlimited." }),
-    reset_period: z.enum(RESET_PERIODS),
-    enforcement: z.enum(ENFORCEMENTS).nullable(),
+    reset_period: z.string().meta({
+      description: "`none`, `day`, `week`, `month`, `year` or `billing_cycle`. More may be added.",
+      example: "month",
+    }),
+    enforcement: z.string().nullable().meta({
+      description: "`hard` or `soft`, null for a flag. More may be added.",
+      example: "hard",
+    }),
   })
   .meta({ id: "CatalogEntitlement" });
 
@@ -37,7 +42,10 @@ export const catalogPlanSchema = z
     description: z.string().nullable(),
     currency: z.string(),
     amount: z.number().int().meta({ description: "In the currency's minor unit." }),
-    billing_interval: z.enum(BILLING_INTERVALS),
+    billing_interval: z.string().meta({
+      description: "`day`, `week`, `month` or `year`. More may be added.",
+      example: "month",
+    }),
     interval_count: z.number().int(),
     trial_days: z.number().int(),
     features: z.array(catalogEntitlementSchema),

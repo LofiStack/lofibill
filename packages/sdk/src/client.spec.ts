@@ -35,7 +35,7 @@ const subscription = {
   status: "Active",
   currency: "USD",
   amount: 2900,
-  billing_interval: "month" as const,
+  billing_interval: "month",
   interval_count: 1,
   started_at: AT,
   trial_ends_at: null,
@@ -143,6 +143,45 @@ describe("createLofibillClient", () => {
     await expect(
       client.subscriptions.create({ customer_id: ID, plan_id: ID }, { idempotencyKey: "k" })
     ).resolves.toMatchObject({ status: "PastDue" });
+  });
+
+  it("returns enum values added after the client was built", async () => {
+    const page = {
+      data: [
+        {
+          id: ID,
+          code: "pro",
+          name: "Pro",
+          description: null,
+          currency: "USD",
+          amount: 2900,
+          billing_interval: "decade",
+          interval_count: 1,
+          trial_days: 0,
+          features: [
+            {
+              key: "calls",
+              name: "Calls",
+              type: "credit",
+              is_enabled: true,
+              limit_value: 10,
+              reset_period: "hour",
+              enforcement: "warn",
+            },
+          ],
+        },
+      ],
+      next_cursor: null,
+    };
+    await expect(clientFor(json(page)).client.plans.list()).resolves.toEqual(page);
+
+    const created = { ...subscription, billing_interval: "decade" };
+    await expect(
+      clientFor(json(created, { status: 201 })).client.subscriptions.create(
+        { customer_id: ID, plan_id: ID },
+        { idempotencyKey: "k" }
+      )
+    ).resolves.toEqual(created);
   });
 
   it("throws LofibillApiError on a 409, without the API key in it", async () => {

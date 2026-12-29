@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { BILLING_INTERVALS } from "../common/index.js";
-
 // Lowercase: `z.uuid()` accepts upper case, but Postgres returns ids in lower case, and a retry is
 // recognised by comparing the two.
 const idSchema = z.uuid().toLowerCase();
@@ -19,7 +17,8 @@ export const subscriptionSchema = z
     id: z.uuid(),
     customer_id: z.uuid(),
     plan_id: z.uuid(),
-    // Not an enum, so a client built before a status was added still accepts it.
+    // Not an enum (nor is `billing_interval`), so a client built before a value was added still
+    // accepts it.
     status: z.string().meta({
       description: "`Trialing`, `Active` or `Canceled`. More may be added.",
       example: "Active",
@@ -28,7 +27,10 @@ export const subscriptionSchema = z
     amount: z.number().int().meta({
       description: "In the currency's minor unit. The plan's price when the subscription started.",
     }),
-    billing_interval: z.enum(BILLING_INTERVALS),
+    billing_interval: z.string().meta({
+      description: "`day`, `week`, `month` or `year`. More may be added.",
+      example: "month",
+    }),
     interval_count: z.number().int(),
     started_at: z.iso.datetime(),
     trial_ends_at: z.iso.datetime().nullable().meta({ description: "Null without a trial." }),
