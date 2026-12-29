@@ -8,6 +8,7 @@ import { Test } from "@nestjs/testing";
 import { AppModule } from "@/app.module.js";
 import { configureApp } from "@/configure-app.js";
 import { DatabaseService } from "@/database/database.service.js";
+import { AccountService } from "@/modules/account/account.service.js";
 
 import { type Agent, cleanUpStaff, hasher, signInAs } from "./helpers/staff.js";
 import { cleanUpTenants, createTenantWithKey } from "./helpers/tenant.js";
@@ -220,6 +221,35 @@ describe("subscriptions by API key (e2e, needs `pnpm api docker:up` and a migrat
 
     expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
     expect(results.find((res) => res.status === 409)?.body.message).toBe(KEY_REUSED);
+  });
+
+  it("answers 409 for a closed customer", async () => {
+    const customerId = await createCustomer(own.apiKey);
+    // No route closes a customer yet.
+    await app.get(AccountService).close(own.tenantId, customerId);
+
+    const res = await subscribe(customerId, await createPlan(own.tenantId)).expect(409);
+    expect(res.body.message).toBe("The customer is closed");
+    expect(await rowsOf(customerId)).toEqual([]);
+  });
+
+  it("answers 409 when the plan and the customer have different currencies", async () => {
+    const customerId = await createCustomer(own.apiKey);
+
+    const planId = await createPlan(own.tenantId, { currency: "EUR" });
+    const res = await subscribe(customerId, planId).expect(409);
+    expect(res.body.message).toBe("The plan is in EUR but the customer is in USD");
+    expect(await rowsOf(customerId)).toEqual([]);
+  });
+
+  it("answers 409 for a first subscription to an archived plan", async () => {
+    const customerId = await createCustomer(own.apiKey);
+    const planId = await createPlan(own.tenantId);
+    await admin.post(`/v1/tenants/${own.tenantId}/plans/${planId}/archive`).expect(200);
+
+    const res = await subscribe(customerId, planId).expect(409);
+    expect(res.body.message).toBe("The plan is archived");
+    expect(await rowsOf(customerId)).toEqual([]);
   });
 
   it("answers 404 for another tenant's customer or plan", async () => {

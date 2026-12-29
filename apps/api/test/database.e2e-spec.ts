@@ -469,12 +469,13 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
       const plan = await insertPlan(tenantId);
       const subscription = await insertSubscription(tenantId, account.id, plan.id);
       const feature = await insertFeature(tenantId);
-      const foreignFeature = await insertFeature(await insertTenant());
-      const insert = (featureId: string) =>
+      const foreignTenantId = await insertTenant();
+      const foreignFeature = await insertFeature(foreignTenantId);
+      const insert = (featureId: string, tenant = tenantId) =>
         db
           .insertInto("subscription_entitlement")
           .values({
-            tenant_id: tenantId,
+            tenant_id: tenant,
             subscription_id: subscription.id,
             feature_id: featureId,
             limit_value: 100_000,
@@ -486,6 +487,10 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
 
       await expect(insert(foreignFeature.id)).rejects.toThrow(
         /subscription_entitlement_feature_fkey/
+      );
+      // The feature is that tenant's own, so only the subscription's key can object.
+      await expect(insert(foreignFeature.id, foreignTenantId)).rejects.toThrow(
+        /subscription_entitlement_subscription_fkey/
       );
       await expect(insert(feature.id)).rejects.toThrow(
         /subscription_entitlement_subscription_id_feature_id_key/
