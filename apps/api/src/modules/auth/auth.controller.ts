@@ -1,4 +1,4 @@
-import { CurrentUser, Public } from "@nestjs/authentication";
+import { Authenticate, CurrentUser, Public } from "@nestjs/authentication";
 import { Can } from "@nestjs/authorization";
 import { Body, Controller, Get, HttpCode, Post, UnauthorizedException } from "@nestjs/common";
 import {
@@ -24,6 +24,7 @@ import {
   signInSchema,
 } from "./auth.dto.js";
 import { AuthService } from "./auth.service.js";
+import { SessionAuth } from "./session-auth.provider.js";
 
 // Sign-in and password change are the routes worth guessing against, so they get a tighter limit
 // than the rest of the API. Counted per client IP, failed attempts included.
@@ -55,6 +56,7 @@ export class AuthController {
   }
 
   @Post("sign-out")
+  @Authenticate({ providers: [SessionAuth] })
   @Can.Anyone()
   @HttpCode(204)
   @ApiCookieAuth("session")
@@ -66,6 +68,7 @@ export class AuthController {
   }
 
   @Get("me")
+  @Authenticate({ providers: [SessionAuth] })
   @Can.Anyone()
   @ApiCookieAuth("session")
   @ApiOperation({ summary: "The signed-in user" })
@@ -76,6 +79,7 @@ export class AuthController {
   }
 
   @Post("password")
+  @Authenticate({ providers: [SessionAuth] })
   @Can.Anyone()
   @Throttle(STRICT)
   @HttpCode(204)

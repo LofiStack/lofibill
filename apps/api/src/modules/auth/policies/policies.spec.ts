@@ -1,6 +1,7 @@
 import { type Action, can, PERMISSIONS, type Resource } from "@lofibill/contract/staff";
 
 import type { UserPublic, UserRole } from "@/database/types/user.table.js";
+import type { Principal } from "@/modules/auth/auth.types.js";
 
 import {
   AccountPolicy,
@@ -14,7 +15,7 @@ import {
 const as = (role: UserRole, status: UserPublic["status"] = "Active") =>
   ({ id: "u1", role, status }) as UserPublic;
 
-type Ability = (user: UserPublic | null) => boolean;
+type Ability = (user: Principal | null) => boolean;
 
 // The rules themselves are tested with the matrix in the contract. This checks that each policy
 // answers what the matrix says and exposes exactly the matrix's actions.
@@ -47,6 +48,10 @@ describe.each(Object.keys(policies) as Resource[])("%s policy", (resource) => {
       expect(policy[action]?.(as("SuperAdmin", "Suspended"))).toBe(false);
     }
   );
+
+  it.each(actions)("denies an API key principal everything (%s)", (action) => {
+    expect(policy[action]?.({ kind: "api_key", tenantId: "t" })).toBe(false);
+  });
 });
 
 describe("flexprice policy", () => {
