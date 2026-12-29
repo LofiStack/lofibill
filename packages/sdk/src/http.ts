@@ -2,17 +2,19 @@ import type { z } from "zod";
 
 import { LofibillApiError } from "./errors.js";
 
-type HeadersSource = HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
-
 export interface ClientOptions {
-  /** Base URL of the API, e.g. `https://api.example.com`. */
+  /** The tenant's `lb_` API key. Server-side only: never ship it to a browser. */
+  apiKey: string;
+  /** Base URL of the API without `/v1`, e.g. `https://api.example.com`. */
   baseUrl: string;
-  /** Extra headers on every request, or a function resolved per request (e.g. a bearer token). */
-  headers?: HeadersSource;
-  /** Set to `"include"` for browser calls that rely on the session cookie across origins. */
-  credentials?: RequestCredentials;
+  /** Limit for one request, including reading the response. Defaults to 10 seconds. */
+  timeoutMs?: number;
   /** Custom `fetch` (tests, retries, tracing). Defaults to the global one. */
   fetch?: typeof fetch;
+}
+
+export interface CallOptions {
+  signal?: AbortSignal;
 }
 
 export interface RequestOptions {
@@ -20,6 +22,7 @@ export interface RequestOptions {
   path: string;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
@@ -29,26 +32,30 @@ export interface Http {
 }
 
 export function createHttp(options: ClientOptions): Http {
+  const authorization = authorizationHeader(options.apiKey);
+  const timeoutMs = options.timeoutMs ?? 10_000;
   const baseUrl = options.baseUrl.endsWith("/") ? options.baseUrl : `${options.baseUrl}/`;
   const doFetch = options.fetch ?? globalThis.fetch;
 
   return {
-    async request(schema, { method, path, query, body, signal }) {
+    async request(schema, { method, path, query, body, headers: extra, signal }) {
       const url = new URL(path.replace(/^\//, ""), baseUrl);
       for (const [key, value] of Object.entries(query ?? {})) {
         if (value !== undefined) url.searchParams.set(key, String(value));
       }
 
-      const headers = new Headers(await resolveHeaders(options.headers));
+      const headers = new Headers(extra);
+      headers.set("Authorization", authorization);
       headers.set("Accept", "application/json");
       if (body !== undefined) headers.set("Content-Type", "application/json");
 
+      // Also covers reading the body, and its timer doesn't keep the process alive.
+      const timeout = AbortSignal.timeout(timeoutMs);
       const response = await doFetch(url, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: options.credentials,
-        signal,
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
 
       const parsed = await readJson(response);
@@ -65,8 +72,16 @@ export function createHttp(options: ClientOptions): Http {
   };
 }
 
-async function resolveHeaders(source: HeadersSource | undefined): Promise<HeadersInit> {
-  return (typeof source === "function" ? await source() : source) ?? {};
+// Checked once, up front: the error `Headers` throws for a bad value repeats it, key and all.
+function authorizationHeader(apiKey: string): string {
+  if (!apiKey) throw new TypeError("apiKey is required");
+  const value = `Bearer ${apiKey}`;
+  try {
+    new Headers({ Authorization: value });
+  } catch {
+    throw new TypeError("apiKey has characters that can't be sent in a header");
+  }
+  return value;
 }
 
 async function readJson(response: Response): Promise<unknown> {
