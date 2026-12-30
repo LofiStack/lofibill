@@ -1,6 +1,6 @@
 # Flexprice API notes
 
-Everything here comes from the Flexprice Go source (a local checkout of `github.com/flexprice/flexprice` at `a05dd163`, `Merge pull request #3716`), read from `internal/api/dto`, `internal/types`, `internal/api/router.go`, `internal/errors` and `internal/repository/ent`. **No live call was made.** Every section is `UNVERIFIED against a live tenant`; the hosted Flexprice may differ from this checkout. Later tasks (5, 7, 9, 10, 11) transcribe these field names, so re-check the items below before relying on them.
+Unless a section says it was checked live, it comes from the Flexprice Go source (a local checkout of `github.com/flexprice/flexprice` at `a05dd163`, `Merge pull request #3716`), read from `internal/api/dto`, `internal/types`, `internal/api/router.go`, `internal/errors` and `internal/repository/ent`. What comes from the source is `UNVERIFIED against a live tenant`; only Subscriptions and Tenant provisioning were checked live. The hosted Flexprice may differ from this checkout. Later tasks (5, 7, 9, 10, 11) transcribe these field names, so re-check the items below before relying on them.
 
 Auth: the API key goes in the `x-api-key` header (default of `config.Auth.Header`). Errors are JSON `{ "code", "message", "http_status_code", "details" }` (`internal/errors/dto.go`). List and search responses are `{ "items": [...], "pagination": { "total", "limit", "offset" } }`. Every resource's id is the `id` field in its response.
 
@@ -156,7 +156,7 @@ If still unknown: read the created entitlement's response and compare to what wa
 What lofibill does (Task 11), from the source, UNVERIFIED live:
 
 - Reset periods: a new metered entitlement on an eligible meter is turned into a grant with `grant_duration_unit=subscription_period` (`deriveGrantConfig`, `internal/ee/service/entitlement.go:1052-1071`). The grant code never reads `usage_reset_period` (only the legacy paths in `billing.go` do). So the grant resets once per billing period whatever the enum says. A quota is synced only when its `reset_period` matches the plan's billing period (`billing_cycle` always; `day`/`week`/`month`/`year` only on a daily/weekly/monthly/annual plan). Anything else fails permanently with `unsupported reset period: <value> on a <period> plan`. Revisit by sending an explicit `grant_duration_unit`/`grant_duration_value`.
-- Quota change = delete + recreate. The update ignores a null `usage_limit` and leaves a derived grant's quota unchanged, so the syncer can't change a quota's limit or switch it to or from unlimited with an update. When a quota changes, it deletes the entitlement and then creates it again. The entitlement id changes, and for a moment the plan doesn't grant the feature. Subscription entitlements created from the old one may still point at the old id. Revisit once subscriptions sync. A changed capacity (static) is updated in place.
+- Quota change = delete + recreate. The update ignores a null `usage_limit` and leaves a derived grant's quota unchanged, so the syncer can't change a quota's limit or switch it to or from unlimited with an update. When a quota changes, it deletes the entitlement and then creates it again. The entitlement id changes, and for a moment the plan doesn't grant the feature. Subscription entitlements created from the old one may still point at the old id. Subscriptions now sync, and this has not been checked. A changed capacity (static) is updated in place.
 - A capacity's soft enforcement is lost: `static` has no soft limit, so switching a capacity between soft and hard sends nothing. An unlimited capacity fails with `unsupported unlimited capacity`, because `static_value` must be non-empty.
 - A repeated `DELETE /entitlements/{id}` soft-archives again and answers 2xx. A 404 means it never existed, which the syncer counts as done.
 - Duplicate create: `(entity, feature)` is unique among published entitlements, so a second create answers 409 (`ErrAlreadyExists`, `internal/repository/ent/entitlement.go:104-112`). This happens when a create landed but its checkpoint didn't, or when an adopted plan already had the entitlement. The syncer then lists `GET /plans/{id}/entitlements` (`{ items: [{ id, feature_id, ... }] }`, all of them in one page, no pagination) and finds the one with that `feature_id`. It updates a static one, and deletes and recreates a metered one. With no match it rethrows the 409.
@@ -164,11 +164,53 @@ What lofibill does (Task 11), from the source, UNVERIFIED live:
 Follow-ups:
 
 - Reject an unsupported quota reset or an unlimited capacity when it is written (or show the failed sync to staff). Today the staff API accepts it and only the plan's sync fails, permanently.
+- Reject an unsupported billing interval (every 2 weeks, say) when a plan is written. Today the staff API accepts it, and the plan's sync and its subscriptions' fail permanently.
 - A change to a plan's interval strands its quotas: a `month` quota on a plan that becomes annual (or a `day` quota whose plan stops being daily) makes the plan's sync fail until the quota is changed too.
 - `limit_value` 0 needs live verification on the legacy (non-grant) path: Flexprice's update reads `usage_limit: 0` as "no limit", and a create with 0 may also read as unlimited.
 - The key a tenant pastes must belong to the same Flexprice tenant as before. The sync rows hold that tenant's ids (`flexprice_id`, `meta`), so a key for another Flexprice tenant would update ids that don't exist there. Switching tenants needs those reset first, which is not built.
 - `last_error` keeps Flexprice's error message verbatim, and staff see it through `GET /v1/tenants/:tenantId/flexprice/sync`. If Flexprice echoes input (an email, a name) in a message, that personal data is stored and shown. Trim or map messages if that proves true.
 - A crash after `createPrice` returns but before its checkpoint leaves an unrecorded price, and the retry creates a second one. Give the price a deterministic `lookup_key` and check `GET /prices/lookup/{lookup_key}` before creating to close it.
+
+## Subscriptions
+
+Checked live against the local self-hosted Flexprice (2026-12-24), not against a hosted one.
+
+- `POST /subscriptions` returns 201 with `id`, `subscription_status`, `lookup_key`. It is **not idempotent**: the same `lookup_key` twice makes two subscriptions.
+- `POST /subscriptions/search` finds by lookup key with the body below. Without `subscription_status` it returns only active ones.
+
+  ```json
+  {
+    "subscription_status": [
+      "active",
+      "paused",
+      "cancelled",
+      "incomplete",
+      "trialing",
+      "draft"
+    ],
+    "limit": 100,
+    "filters": [
+      {
+        "field": "lookup_key",
+        "operator": "eq",
+        "data_type": "string",
+        "value": { "string": "<id>" }
+      }
+    ]
+  }
+  ```
+
+- By default every live plan price with a matching currency and period is attached, so two live prices are both billed. `include_price_ids: [id]` attaches one. An ended price id is a 400.
+- `override_line_items: [{ price_id, amount }]` bills that amount instead. It works with `trial_period_days` above, below or equal to the price's own trial, and with amount `"0"`.
+- An inline `line_items` price is a 400 when the subscription has a trial. Don't use it.
+- `collection_method: "send_invoice"` with `payment_behavior: "default_active"` gives `active` (or `trialing`) and a finalized, unpaid invoice. No charge is attempted.
+- A backdated `start_date` is accepted and invoices the first period from that date. From its source, the billing job then invoices each elapsed period; that part was not observed.
+- Replacing and terminating a plan's price leaves existing subscriptions billed at their signup amount in the next period, with and without `override_line_items` (observed on the local instance, 2026-12-29).
+- Automatic renewals need Temporal's search attributes registered. On the local instance `ProcessSubscriptionBillingWorkflow` retries forever with "Namespace default has no mapping defined for search attribute SubscriptionID" (2026-12-29). The attributes are in `internal/temporal/searchattr/search_attributes.go` in the Flexprice repo.
+
+Known ceiling: the syncer searches by lookup key before creating, but if Flexprice commits a create after our 10 second timeout and the retry's search still misses it, a second subscription is created.
+
+Local setup: if another process listens on IPv6 port 8080, `localhost` may reach it instead of Flexprice. Set `FLEXPRICE_API_URL=http://127.0.0.1:8080/v1`.
 
 ## Tenant provisioning
 

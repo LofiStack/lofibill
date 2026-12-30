@@ -36,6 +36,7 @@ describe("AccountSyncer", () => {
     apiKey: "k",
     client: client as unknown as FlexpriceClient,
     flexpriceIdOf: vi.fn(),
+    syncRowOf: vi.fn(),
     checkpoint: vi.fn(),
   });
 

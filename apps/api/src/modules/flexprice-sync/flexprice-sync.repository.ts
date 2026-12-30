@@ -339,7 +339,7 @@ export class FlexpriceSyncRepository {
 
   /**
    * Moves the tenant's rows that failed because their parent had failed (the runner's
-   * `parent <type> failed`) back to pending, due now. Called when a parent is retried, so its
+   * `parent <type> <id> failed`) back to pending, due now. Called when a parent is retried, so its
    * children follow. Returns how many moved.
    */
   async retryParentFailedChildren(
@@ -352,6 +352,25 @@ export class FlexpriceSyncRepository {
       .where("tenant_id", "=", tenantId)
       .where("status", "=", "failed")
       .where("last_error", "like", "parent %")
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows);
+  }
+
+  /**
+   * Moves the tenant's failed rows whose `last_error` is exactly `error` back to pending, due now.
+   * Returns how many moved.
+   */
+  async retryFailedWith(
+    tenantId: string,
+    error: string,
+    executor: Kysely<Database> = this.databaseService.kysely
+  ): Promise<number> {
+    const result = await executor
+      .updateTable("flexprice_sync")
+      .set({ status: "pending", attempts: 0, last_error: null, next_attempt_at: now })
+      .where("tenant_id", "=", tenantId)
+      .where("status", "=", "failed")
+      .where("last_error", "=", error)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
   }

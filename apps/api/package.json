@@ -51,6 +51,7 @@
   },
   "devDependencies": {
     "@lofibill/biome-config": "workspace:*",
+    "@lofibill/sdk": "workspace:*",
     "@nestjs/cli": "^12.0.0",
     "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.0",

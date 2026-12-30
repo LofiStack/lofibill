@@ -1,23 +1,23 @@
 # Plan: authentication and authorization
 
-Status: draft, nothing built yet. Uses the first-party `@nestjs/authentication` (installed, 0.1.8) and `@nestjs/authorization` (not installed yet).
+Status: built: staff sessions and tenant API keys. Uses the first-party `@nestjs/authentication` and `@nestjs/authorization`.
 
 ## Scope
 
-**In:** staff sign-in from the Next.js web app (cookie sessions), role-based authorization on every existing route, and the seam where API keys plug in later.
+**In:** staff sign-in from the Next.js web app (cookie sessions), role-based authorization on every existing route, and tenant API keys for the consumer layer.
 
-**Out, now and later:** MFA, magic links, OIDC. **Out for now:** API keys and the consumer layer (you will build them later), password reset and email verification (both need email), JWE or bearer JWTs.
+**Out, now and later:** MFA, magic links, OIDC. **Out for now:** password reset and email verification (both need email), JWE or bearer JWTs.
 
 ## Two layers, one mechanism
 
 The package asks registered providers in `order`, and the first one that returns a principal wins. That gives the two layers without extra machinery:
 
-| Layer    | Who                                       | Credential                 | Provider                                | Order | Status    |
-| -------- | ----------------------------------------- | -------------------------- | --------------------------------------- | ----- | --------- |
-| Staff    | SuperAdmin, Admin, Viewer via the web app | `HttpOnly` session cookie  | `SessionAuth` (`SessionCookieProvider`) | 0     | this plan |
-| Consumer | Tenant's own app via SDK or API           | API key and secret headers | `ApiKeyAuth`                            | 1     | later     |
+| Layer    | Who                                       | Credential                             | Provider                                | Order |
+| -------- | ----------------------------------------- | -------------------------------------- | --------------------------------------- | ----- |
+| Staff    | SuperAdmin, Admin, Viewer via the web app | `HttpOnly` session cookie              | `SessionAuth` (`SessionCookieProvider`) | 0     |
+| Consumer | Tenant's own server via SDK or API        | One API key: `Authorization: Bearer …` | `ApiKeyAuth`                            | 1     |
 
-Decision to make now so the later work doesn't rewrite policies: policies take `user: User`, and the consumer layer will need its own principal (a tenant, not a staff user). Keep `AuthenticationTypes["user"]` as `User` for this plan. When API keys arrive, widen it to a discriminated union (`{ kind: "staff", user } | { kind: "api_key", tenantId }`) and update the policies in one pass. Don't pre-build the union now: nothing would use it.
+The consumer layer has its own principal, a tenant and not a staff user: `AuthenticationTypes["user"]` is `UserPublic | TenantPrincipal`, where `TenantPrincipal` is `{ kind: "api_key", tenantId }`. `@TenantApi()` routes accept only a key. On a staff route with a policy a key still authenticates, but the policy counts it as a guest (403). A staff `@Can.Anyone()` route has no policy, so it must also declare `@Authenticate({ providers: [SessionAuth] })`, or a key gets in. Sandbox keys (`lb_test_...`) are refused until sandbox data is separate.
 
 ## Design
 
@@ -46,7 +46,6 @@ Steps 1 to 10 are built. Remaining gaps, none of them blocking:
 
 - Sign-in is limited per IP only. Credential stuffing against one account from many IPs isn't limited per account yet, and the counts are in process memory (each API instance keeps its own).
 - A SuperAdmin can suspend, demote or delete themselves, including the last SuperAdmin. Nothing prevents that yet.
-- The `web` app doesn't call the API yet: its sign-in page and cookie forwarding are still to build.
 
 ## Steps
 
@@ -73,7 +72,7 @@ Each step is one commit, in this order, so the API stays working: 1 to 3, then 4
 ## Open items
 
 1. Session store (resolved): implement the package's `SessionStore` (`getSession`, `createSession`, `touchSession`, `deleteSession`, `listUserSessions`, `deleteUserSessions`) on Redis and register it with `AuthenticationStorage.registerSource({ sessions: this })` from a provider constructor. `touchSession` must be conditional (`SET ... XX`). The API has no Redis client yet, so step 6 adds one.
-2. The review of the account module found no auth at all. Step 7 closes that, but the account module's routes (`/tenants/:tenantId/accounts`) have no tenant ownership check for staff because staff are platform-wide. That changes when the consumer layer arrives: a key must only reach its own tenant's accounts.
+2. The review of the account module found no auth at all. Step 7 closes that, but the account module's routes (`/tenants/:tenantId/accounts`) have no tenant ownership check for staff because staff are platform-wide. Tenant keys don't use those routes: `/v1/customers` takes the tenant from the key, so a key only reaches its own tenant's accounts.
 
 ## Password policy
 

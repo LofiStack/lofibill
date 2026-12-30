@@ -196,6 +196,30 @@ describe("authentication and authorization (e2e, needs `pnpm api docker:up`)", (
     });
   });
 
+  describe("API keys", () => {
+    it("an API key can't use staff routes", async () => {
+      const { agent } = await signInAs(app, "SuperAdmin");
+      const tenant = await agent
+        .post("/v1/tenants")
+        .send({ name: `${PREFIX}${randomUUID()}` })
+        .expect(201);
+      const authorization = `Bearer ${tenant.body.api_key}`;
+
+      await request(server).get("/v1/auth/me").set("Authorization", authorization).expect(401);
+      await request(server)
+        .post("/v1/auth/password")
+        .set("Authorization", authorization)
+        .send({ current_password: STAFF_PASSWORD, new_password: "Fresh-Pass-42#" })
+        .expect(401);
+      await request(server)
+        .post("/v1/auth/sign-out")
+        .set("Authorization", authorization)
+        .expect(401);
+      // 403, not 401: the key is recognised, and the policy denies it.
+      await request(server).get("/v1/tenants").set("Authorization", authorization).expect(403);
+    });
+  });
+
   describe("POST /auth/password", () => {
     const change = (agent: Awaited<ReturnType<typeof signInAs>>["agent"], body: object) =>
       agent.post("/v1/auth/password").send(body);

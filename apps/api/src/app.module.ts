@@ -16,6 +16,7 @@ import { FeatureModule } from "./modules/feature/feature.module.js";
 import { FlexpriceModule } from "./modules/flexprice/flexprice.module.js";
 import { FlexpriceSyncModule } from "./modules/flexprice-sync/flexprice-sync.module.js";
 import { PlanModule } from "./modules/plan/plan.module.js";
+import { SubscriptionModule } from "./modules/subscription/subscription.module.js";
 import { TenantModule } from "./modules/tenant/tenant.module.js";
 import { UserModule } from "./modules/user/user.module.js";
 import { RateLimitModule } from "./rate-limit/rate-limit.module.js";
@@ -58,6 +59,7 @@ import { RedisModule } from "./redis/redis.module.js";
     FlexpriceModule,
     FlexpriceSyncModule,
     PlanModule,
+    SubscriptionModule,
     TenantModule,
     UserModule,
   ],

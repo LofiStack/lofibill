@@ -1,3 +1,6 @@
+import type { z } from "zod";
+
+import type { CatalogPlan, listCatalogPlansQuerySchema } from "@lofibill/contract/sdk";
 import type {
   PlanDetailResponse,
   PlanEntitlementResponse,
@@ -9,6 +12,11 @@ import type { Plan } from "@/database/types/plan.table.js";
 import type { Enforcement, ResetPeriod } from "@/database/types/plan-feature.table.js";
 
 export { tenantIdParamSchema } from "@lofibill/contract/common";
+export {
+  type CatalogPlanList,
+  catalogPlanListSchema,
+  listCatalogPlansQuerySchema,
+} from "@lofibill/contract/sdk";
 // The schemas are shared with the web app, so they live in the contract; this file keeps the
 // mapping from database rows, which the contract can't know about.
 export {
@@ -86,4 +94,31 @@ export function toPlanDetailResponse(
   entitlements: PlanEntitlementRow[]
 ): PlanDetailResponse {
   return { ...toPlanResponse(plan), features: entitlements.map(toPlanEntitlementResponse) };
+}
+
+/** The query after parsing, with the default limit filled in. */
+export type ListCatalogPlans = z.output<typeof listCatalogPlansQuerySchema>;
+
+/** What a tenant's app sees: no tenant, status, internal ids or timestamps. */
+export function toCatalogPlan(plan: Plan, entitlements: PlanEntitlementRow[]): CatalogPlan {
+  return {
+    id: plan.id,
+    code: plan.code,
+    name: plan.name,
+    description: plan.description,
+    currency: plan.currency,
+    amount: plan.amount,
+    billing_interval: plan.billing_interval,
+    interval_count: plan.interval_count,
+    trial_days: plan.trial_days,
+    features: entitlements.map((row) => ({
+      key: row.key,
+      name: row.name,
+      type: row.type,
+      is_enabled: row.is_enabled,
+      limit_value: row.limit_value,
+      reset_period: row.reset_period,
+      enforcement: row.enforcement,
+    })),
+  };
 }

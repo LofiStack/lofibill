@@ -95,6 +95,16 @@ export class TenantRepository {
       .executeTakeFirst();
   }
 
+  /** Matches the live key's hash only, never the sandbox one. */
+  async findIdByApiKeyHash(hash: string): Promise<string | undefined> {
+    const row = await this.databaseService.kysely
+      .selectFrom("tenant")
+      .select("id")
+      .where("api_key_hash", "=", hash)
+      .executeTakeFirst();
+    return row?.id;
+  }
+
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
   list({ limit, cursor }: TenantFilter): Promise<TenantPublic[]> {
     let query = this.databaseService.kysely

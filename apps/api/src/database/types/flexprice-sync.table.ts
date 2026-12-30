@@ -19,7 +19,7 @@ export interface FlexpriceSyncTable {
   id: Generated<string>;
   tenant_id: string;
   entity_type: SyncEntityType;
-  /** The account, feature or plan id. Unique with `entity_type`. */
+  /** The id of the entity (of `entity_type`). Unique with `entity_type`. */
   entity_id: string;
   /** The entity's id in Flexprice. Null until the first sync. */
   flexprice_id: string | null;

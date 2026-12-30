@@ -263,7 +263,7 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
     });
   });
 
-  describe("plan_feature table", () => {
+  describe("plan_feature and subscription tables", () => {
     const tenantIds: string[] = [];
 
     const insertTenant = async () => {
@@ -320,12 +320,52 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
         })
         .returningAll()
         .executeTakeFirstOrThrow();
+    const insertAccount = (tenantId: string) =>
+      db
+        .insertInto("account")
+        .values({
+          tenant_id: tenantId,
+          name: "Acme",
+          email: `${randomUUID()}@example.com`,
+          currency: "USD",
+          country: null,
+          time_zone: null,
+          closed_at: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    const insertSubscription = (
+      tenantId: string,
+      accountId: string,
+      planId: string,
+      idempotencyKey: string = randomUUID()
+    ) =>
+      db
+        .insertInto("subscription")
+        .values({
+          tenant_id: tenantId,
+          account_id: accountId,
+          plan_id: planId,
+          currency: "USD",
+          amount: 2900,
+          billing_interval: "month",
+          interval_count: 1,
+          trial_days: 0,
+          trial_ends_at: null,
+          canceled_at: null,
+          idempotency_key: idempotencyKey,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
 
     afterAll(async () => {
       if (tenantIds.length === 0) return;
+      await db.deleteFrom("subscription_entitlement").where("tenant_id", "in", tenantIds).execute();
+      await db.deleteFrom("subscription").where("tenant_id", "in", tenantIds).execute();
       await db.deleteFrom("plan_feature").where("tenant_id", "in", tenantIds).execute();
       await db.deleteFrom("plan").where("tenant_id", "in", tenantIds).execute();
       await db.deleteFrom("feature").where("tenant_id", "in", tenantIds).execute();
+      await db.deleteFrom("account").where("tenant_id", "in", tenantIds).execute();
       await db.deleteFrom("tenant").where("id", "in", tenantIds).execute();
     });
 
@@ -370,6 +410,91 @@ describe("user table (e2e, needs `pnpm api docker:up`)", () => {
           .where("plan_id", "=", plan.id)
           .execute()
       ).rejects.toThrow(/plan_feature_limit_value_check/);
+    });
+
+    it("rejects a subscription linking another tenant's account or plan", async () => {
+      const tenantA = await insertTenant();
+      const tenantB = await insertTenant();
+      const account = await insertAccount(tenantA);
+      const plan = await insertPlan(tenantA);
+      const foreignAccount = await insertAccount(tenantB);
+      const foreignPlan = await insertPlan(tenantB);
+
+      await expect(insertSubscription(tenantA, foreignAccount.id, plan.id)).rejects.toThrow(
+        /subscription_account_fkey/
+      );
+      await expect(insertSubscription(tenantA, account.id, foreignPlan.id)).rejects.toThrow(
+        /subscription_plan_fkey/
+      );
+    });
+
+    it("allows one live subscription per account", async () => {
+      const tenantId = await insertTenant();
+      const account = await insertAccount(tenantId);
+      const plan = await insertPlan(tenantId);
+      const first = await insertSubscription(tenantId, account.id, plan.id);
+
+      await expect(insertSubscription(tenantId, account.id, plan.id)).rejects.toThrow(
+        /subscription_account_id_live_key/
+      );
+
+      await db
+        .updateTable("subscription")
+        .set({ canceled_at: new Date() })
+        .where("id", "=", first.id)
+        .execute();
+      await expect(insertSubscription(tenantId, account.id, plan.id)).resolves.toBeDefined();
+    });
+
+    it("rejects a repeated idempotency key within a tenant only", async () => {
+      const key = randomUUID();
+      const tenantA = await insertTenant();
+      const planA = await insertPlan(tenantA);
+      await insertSubscription(tenantA, (await insertAccount(tenantA)).id, planA.id, key);
+
+      await expect(
+        insertSubscription(tenantA, (await insertAccount(tenantA)).id, planA.id, key)
+      ).rejects.toThrow(/subscription_tenant_id_idempotency_key_key/);
+
+      const tenantB = await insertTenant();
+      const planB = await insertPlan(tenantB);
+      await expect(
+        insertSubscription(tenantB, (await insertAccount(tenantB)).id, planB.id, key)
+      ).resolves.toBeDefined();
+    });
+
+    it("keeps a subscription's entitlements in its tenant, one per feature", async () => {
+      const tenantId = await insertTenant();
+      const account = await insertAccount(tenantId);
+      const plan = await insertPlan(tenantId);
+      const subscription = await insertSubscription(tenantId, account.id, plan.id);
+      const feature = await insertFeature(tenantId);
+      const foreignTenantId = await insertTenant();
+      const foreignFeature = await insertFeature(foreignTenantId);
+      const insert = (featureId: string, tenant = tenantId) =>
+        db
+          .insertInto("subscription_entitlement")
+          .values({
+            tenant_id: tenant,
+            subscription_id: subscription.id,
+            feature_id: featureId,
+            limit_value: 100_000,
+            reset_period: "month",
+            enforcement: "hard",
+          })
+          .execute();
+      await insert(feature.id);
+
+      await expect(insert(foreignFeature.id)).rejects.toThrow(
+        /subscription_entitlement_feature_fkey/
+      );
+      // The feature is that tenant's own, so only the subscription's key can object.
+      await expect(insert(foreignFeature.id, foreignTenantId)).rejects.toThrow(
+        /subscription_entitlement_subscription_fkey/
+      );
+      await expect(insert(feature.id)).rejects.toThrow(
+        /subscription_entitlement_subscription_id_feature_id_key/
+      );
     });
   });
 });

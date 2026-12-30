@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Queue } from "bullmq";
+import request from "supertest";
 
 import { PasswordHasher } from "@nestjs/authentication";
 import { getQueueToken } from "@nestjs/bullmq";
@@ -31,6 +32,7 @@ class FakeTenant {
   features: Item[] = [];
   plans: Item[] = [];
   entitlements: { id: string; plan_id: string; feature_id: string }[] = [];
+  subscriptions: Item[] = [];
 }
 
 /**
@@ -121,6 +123,17 @@ function startFakeFlexprice() {
       t.entitlements = t.entitlements.filter((e) => e.id !== m?.[1]);
       return reply(res, 200, { message: "deleted" });
     }
+    if (route === "POST /subscriptions/search") {
+      return reply(res, 200, {
+        items: t.subscriptions.filter((s) => s.lookup_key === body.filters[0].value.string),
+      });
+    }
+    // Like the real one, takes the same lookup key twice.
+    if (route === "POST /subscriptions") {
+      const subscription = { id: newId("sub"), lookup_key: body.lookup_key };
+      t.subscriptions.push(subscription);
+      return reply(res, 201, subscription);
+    }
     return reply(res, 404, { code: "not_found", message: `no route ${route}` });
   };
 
@@ -129,7 +142,7 @@ function startFakeFlexprice() {
     req.on("data", (chunk) => (text += chunk));
     req.on("end", () => handle(req, res, text));
   });
-  return { server, requests, state };
+  return { server, requests, state, tenants };
 }
 
 describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migrated database)", () => {
@@ -145,6 +158,11 @@ describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migra
   const cleanUp = async () => {
     const tenants = db.kysely.selectFrom("tenant").select("id").where("name", "like", `${PREFIX}%`);
     await db.kysely.deleteFrom("flexprice_sync").where("tenant_id", "in", tenants).execute();
+    await db.kysely
+      .deleteFrom("subscription_entitlement")
+      .where("tenant_id", "in", tenants)
+      .execute();
+    await db.kysely.deleteFrom("subscription").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("plan_feature").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("plan").where("tenant_id", "in", tenants).execute();
     await db.kysely.deleteFrom("feature").where("tenant_id", "in", tenants).execute();
@@ -205,6 +223,9 @@ describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migra
     // Read when AppModule is imported, hence the dynamic import below.
     vi.stubEnv("FLEXPRICE_SYNC_ENABLED", "true");
     vi.stubEnv("FLEXPRICE_API_URL", `http://127.0.0.1:${port}/v1`);
+    // A Redis database of its own: the suites run in parallel, and `obliterate` fails when another
+    // suite obliterates the same queue.
+    vi.stubEnv("REDIS_URL", `${process.env.REDIS_URL}/1`);
     // No live worker and no sweeper schedule: the tests drive both, so each step is awaited and
     // nothing here syncs rows that other suites (running in parallel) own.
     vi.spyOn(FlexpriceSyncProcessor.prototype, "onApplicationBootstrap").mockImplementation(
@@ -429,5 +450,149 @@ describe("flexprice sync end to end (e2e, needs `pnpm api docker:up` and a migra
     expect(
       sentWith(apiKey).filter((r) => r.method === "POST" && r.path === "/features")
     ).toHaveLength(1);
+  });
+
+  it("a subscription reaches Flexprice once, and a lost id adopts it instead of creating another", async () => {
+    const flexpriceKey = `fp_${randomUUID()}`;
+    const { id: tenantId, api_key: apiKey } = (
+      await superAdmin
+        .post("/v1/tenants")
+        .send({ name: `${PREFIX}${randomUUID()}` })
+        .expect(201)
+    ).body;
+    await connect(tenantId, flexpriceKey);
+    const plan = (
+      await admin
+        .post(`/v1/tenants/${tenantId}/plans`)
+        .send({
+          code: "pro",
+          name: "Pro",
+          currency: "usd",
+          amount: 2900,
+          billing_interval: "month",
+          trial_days: 14,
+        })
+        .expect(201)
+    ).body;
+    const post = (path: string) =>
+      request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${apiKey}`);
+    const customer = (
+      await post("/v1/customers")
+        .send({ name: "Ada", email: `${randomUUID()}@example.com`, currency: "USD" })
+        .expect(201)
+    ).body;
+    const subscription = (
+      await post("/v1/subscriptions")
+        .set("Idempotency-Key", randomUUID())
+        .send({ customer_id: customer.id, plan_id: plan.id })
+        .expect(201)
+    ).body;
+    const rowOf = async (type: string) =>
+      (await rowsOf(tenantId)).find((row) => row.entity_type === type);
+    const held = () => fake.tenants.get(flexpriceKey)?.subscriptions;
+
+    await drain(tenantId);
+    const [planRow, accountRow, synced] = await Promise.all(
+      ["plan", "account", "subscription"].map(rowOf)
+    );
+    expect(synced).toMatchObject({ entity_id: subscription.id, status: "synced" });
+    expect(held()).toEqual([{ id: synced?.flexprice_id, lookup_key: subscription.id }]);
+    expect(
+      sentWith(flexpriceKey).find((r) => r.method === "POST" && r.path === "/subscriptions")?.body
+    ).toEqual({
+      customer_id: accountRow?.flexprice_id,
+      plan_id: planRow?.flexprice_id,
+      lookup_key: subscription.id,
+      currency: "usd",
+      billing_period: "MONTHLY",
+      billing_period_count: 1,
+      billing_cycle: "anniversary",
+      start_date: subscription.started_at,
+      trial_period_days: 14,
+      collection_method: "send_invoice",
+      payment_behavior: "default_active",
+      include_price_ids: [planRow?.meta.priceId],
+    });
+
+    // As after a crash between Flexprice's create and saving its id.
+    await db.kysely
+      .updateTable("flexprice_sync")
+      .set({
+        status: "pending",
+        flexprice_id: null,
+        synced_version: 0,
+        next_attempt_at: new Date(0),
+      })
+      .where("id", "=", synced?.id as string)
+      .execute();
+    await drain(tenantId);
+    expect(await rowOf("subscription")).toMatchObject({
+      status: "synced",
+      flexprice_id: synced?.flexprice_id,
+    });
+    expect(held()).toHaveLength(1);
+  });
+
+  it("a subscription that failed on its plan syncs once the plan is fixed by an edit", async () => {
+    const { id: tenantId, api_key: apiKey } = (
+      await superAdmin
+        .post("/v1/tenants")
+        .send({ name: `${PREFIX}${randomUUID()}` })
+        .expect(201)
+    ).body;
+    await connect(tenantId, `fp_${randomUUID()}`);
+    const feature = (
+      await admin
+        .post(`/v1/tenants/${tenantId}/features`)
+        .send({ key: "calls", name: "Calls", type: "quota", unit: "call" })
+        .expect(201)
+    ).body;
+    // Flexprice can't reset a daily quota on a monthly plan, so the plan's sync fails.
+    const terms = { is_enabled: true, limit_value: 10, enforcement: "hard" };
+    const plan = (
+      await admin
+        .post(`/v1/tenants/${tenantId}/plans`)
+        .send({
+          code: "pro",
+          name: "Pro",
+          currency: "usd",
+          amount: 2900,
+          billing_interval: "month",
+          features: [{ feature_id: feature.id, ...terms, reset_period: "day" }],
+        })
+        .expect(201)
+    ).body;
+    const post = (path: string) =>
+      request(app.getHttpServer()).post(path).set("Authorization", `Bearer ${apiKey}`);
+    const customer = (
+      await post("/v1/customers")
+        .send({ name: "Ada", email: `${randomUUID()}@example.com`, currency: "USD" })
+        .expect(201)
+    ).body;
+    const rowOf = async (type: string) =>
+      (await rowsOf(tenantId)).find((row) => row.entity_type === type);
+
+    await drain(tenantId);
+    expect(await rowOf("plan")).toMatchObject({
+      status: "failed",
+      last_error: expect.stringContaining("unsupported reset period"),
+    });
+    await post("/v1/subscriptions")
+      .set("Idempotency-Key", randomUUID())
+      .send({ customer_id: customer.id, plan_id: plan.id })
+      .expect(201);
+    await drain(tenantId);
+    expect(await rowOf("subscription")).toMatchObject({
+      status: "failed",
+      last_error: `parent plan ${plan.id} failed`,
+    });
+
+    await admin
+      .put(`/v1/tenants/${tenantId}/plans/${plan.id}/features/${feature.id}`)
+      .send({ ...terms, reset_period: "month" })
+      .expect(200);
+    await drain(tenantId);
+    expect(await rowOf("plan")).toMatchObject({ status: "synced" });
+    expect(await rowOf("subscription")).toMatchObject({ status: "synced", last_error: null });
   });
 });

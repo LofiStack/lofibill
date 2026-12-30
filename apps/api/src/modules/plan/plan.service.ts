@@ -18,26 +18,29 @@ import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import { type Entitlement, validateEntitlementTerms } from "./entitlement.js";
 import {
+  type CatalogPlanList,
   type CreatePlan,
   type EntitlementTermsInput,
+  type ListCatalogPlans,
   type ListPlansQuery,
   type PlanDetailResponse,
   type PlanEntitlementResponse,
   type PlanListResponse,
+  toCatalogPlan,
   toPlanDetailResponse,
   toPlanEntitlementResponse,
   toPlanResponse,
   type UpdatePlan,
 } from "./plan.dto.js";
 import { PlanRepository } from "./plan.repository.js";
-import { PlanFeatureRepository } from "./plan-feature.repository.js";
+import { PlanFeatureRepository, type PlanFeatureWithFeature } from "./plan-feature.repository.js";
 
 const CODE_CONSTRAINT = "plan_tenant_id_code_key";
 
 /**
  * A tenant's pricing plans and what each one grants. Plans are archived, never deleted, and an
- * archived plan can't be edited. Until subscriptions exist (which will copy a plan's terms when
- * they start), an active plan is freely editable.
+ * archived plan can't be edited. An active plan is freely editable: a subscription copies its terms
+ * when it starts, so an edit only reaches later ones.
  */
 @Injectable()
 export class PlanService {
@@ -130,6 +133,34 @@ export class PlanService {
     };
   }
 
+  /** The active plans with their entitlements, as the tenant's own app reads them. */
+  async listCatalog(
+    tenantId: string,
+    { limit, cursor }: ListCatalogPlans
+  ): Promise<CatalogPlanList> {
+    const rows = await this.planRepository.list({
+      tenantId,
+      status: "Active",
+      limit: limit + 1,
+      cursor,
+    });
+    const page = rows.slice(0, limit);
+    const entitlements = await this.planFeatureRepository.listByPlans(
+      tenantId,
+      page.map((plan) => plan.id)
+    );
+    const last = page.at(-1);
+    return {
+      data: page.map((plan) =>
+        toCatalogPlan(
+          plan,
+          entitlements.filter((row) => row.plan_id === plan.id)
+        )
+      ),
+      next_cursor: rows.length > limit && last ? last.id : null,
+    };
+  }
+
   async update(tenantId: string, id: string, changes: UpdatePlan): Promise<PlanDetailResponse> {
     const { detail, sync } = await this.databaseService.withTransaction(async (trx) => {
       await this.lockEditablePlan(tenantId, id, trx);
@@ -208,8 +239,8 @@ export class PlanService {
   }
 
   /**
-   * The plan's entitlements keyed by feature key: what the future check endpoint (or the
-   * subscription snapshot) reads. Default deny: a key missing from the result is not included.
+   * The plan's entitlements keyed by feature key: what the future check endpoint reads. Default
+   * deny: a key missing from the result is not included.
    */
   async getEntitlements(tenantId: string, planId: string): Promise<Record<string, Entitlement>> {
     const plan = await this.planRepository.findById(tenantId, planId);
@@ -227,6 +258,22 @@ export class PlanService {
         },
       ])
     );
+  }
+
+  /**
+   * The plan and its entitlements, for a new subscription to copy. The plan stays share-locked for
+   * the rest of the caller's transaction, so no edit lands between reading the two.
+   */
+  async snapshotForSubscription(
+    tenantId: string,
+    planId: string,
+    executor: Kysely<Database>
+  ): Promise<{ plan: Plan; entitlements: PlanFeatureWithFeature[] }> {
+    const plan = await this.planRepository.findByIdForShare(tenantId, planId, executor);
+    if (!plan) throw new NotFoundException("Plan not found");
+    if (plan.status === "Archived") throw new ConflictException("The plan is archived");
+    const entitlements = await this.planFeatureRepository.listByPlan(tenantId, planId, executor);
+    return { plan, entitlements };
   }
 
   private async setStatus(

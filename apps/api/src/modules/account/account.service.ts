@@ -1,19 +1,22 @@
+import type { Kysely } from "kysely";
+
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { DatabaseService } from "@/database/database.service.js";
+import type { Database } from "@/database/database.types.js";
 import { isUniqueViolation } from "@/database/errors.js";
+import type { Account } from "@/database/types/account.table.js";
 import { FlexpriceSyncService } from "@/modules/flexprice-sync/flexprice-sync.service.js";
 import { TenantService } from "@/modules/tenant/tenant.service.js";
 
 import {
   type AccountListResponse,
   type AccountResponse,
-  type CreateAccount,
-  type ListAccountsQuery,
+  type CreateCustomer,
   toAccountResponse,
   type UpdateAccount,
 } from "./account.dto.js";
-import { AccountRepository } from "./account.repository.js";
+import { type AccountFilter, AccountRepository } from "./account.repository.js";
 
 const EMAIL_CONSTRAINT = "account_tenant_id_email_key";
 
@@ -28,7 +31,7 @@ export class AccountService {
     private readonly databaseService: DatabaseService
   ) {}
 
-  async create(tenantId: string, input: CreateAccount): Promise<AccountResponse> {
+  async create(tenantId: string, input: CreateCustomer): Promise<AccountResponse> {
     await this.tenantService.findOne(tenantId);
     try {
       const { account, sync } = await this.databaseService.withTransaction(async (trx) => {
@@ -51,10 +54,7 @@ export class AccountService {
     return toAccountResponse(account);
   }
 
-  async list({
-    limit,
-    ...filter
-  }: ListAccountsQuery & { tenantId: string }): Promise<AccountListResponse> {
+  async list({ limit, ...filter }: AccountFilter): Promise<AccountListResponse> {
     // One extra row tells us whether another page exists without a second count query.
     const rows = await this.accountRepository.list({ ...filter, limit: limit + 1 });
     const page = rows.slice(0, limit);
@@ -97,10 +97,24 @@ export class AccountService {
     });
   }
 
+  /**
+   * Locks the account for the rest of the caller's transaction, so its subscriptions are created one
+   * at a time and it can't be closed meanwhile. The caller checks whether it is closed.
+   */
+  async lockForSubscription(
+    tenantId: string,
+    id: string,
+    executor: Kysely<Database>
+  ): Promise<Account> {
+    const account = await this.accountRepository.findByIdForUpdate(tenantId, id, executor);
+    if (!account) throw new NotFoundException("Customer not found");
+    return account;
+  }
+
   /** A duplicate email is the caller's 409. */
   private toHttpError(error: unknown): unknown {
     if (isUniqueViolation(error, EMAIL_CONSTRAINT)) {
-      return new ConflictException("An account with this email already exists");
+      return new ConflictException("A customer with this email already exists");
     }
     return error;
   }

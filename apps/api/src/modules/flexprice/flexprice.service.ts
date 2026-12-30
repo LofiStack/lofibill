@@ -203,16 +203,17 @@ export class FlexpriceService {
     };
   }
 
-  /** Only a `failed` row of this tenant can be retried. Retrying a feature requeues its children. */
+  /** Only a `failed` row of this tenant can be retried. Retrying a parent requeues its children. */
   async retry(tenantId: string, id: string): Promise<void> {
     if (!(await this.syncRepository.retry(tenantId, id))) {
       throw new NotFoundException("No failed sync record");
     }
     const row = await this.syncRepository.findById(tenantId, id);
     if (!row) return;
-    // Plans that gave up waiting on a failed feature get another try with it. (The tenant's, not
-    // only this feature's: the failure message doesn't say which feature. The sweeper runs them.)
-    if (row.entity_type === "feature")
+    // Plans wait on features, and subscriptions on plans and accounts. Those that gave up on a failed
+    // parent get another try with it: all of the tenant's, not only this parent's. The sweeper runs
+    // them.
+    if (["feature", "plan", "account"].includes(row.entity_type))
       await this.syncRepository.retryParentFailedChildren(tenantId);
     await this.syncService.dispatch(row);
   }

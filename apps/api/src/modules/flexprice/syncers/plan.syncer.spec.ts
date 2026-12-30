@@ -84,6 +84,7 @@ describe("PlanSyncer", () => {
     apiKey: "k",
     client: client as unknown as FlexpriceClient,
     flexpriceIdOf,
+    syncRowOf: vi.fn(),
     checkpoint,
   });
   /** The meta and id the last checkpoint saved: what a retry after a crash would read. */

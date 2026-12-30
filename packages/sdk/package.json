@@ -2,6 +2,9 @@
   "name": "@lofibill/sdk",
   "version": "0.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.3"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -13,20 +16,22 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json --watch",
+    "build": "tsdown",
+    "dev": "tsdown --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "check:package": "node scripts/check-package.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write ."
   },
   "dependencies": {
-    "@lofibill/contract": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@lofibill/contract": "workspace:*",
     "@lofibill/typescript-config": "workspace:*",
+    "tsdown": "~0.23.11",
     "vitest": "catalog:"
   }
 }

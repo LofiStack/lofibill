@@ -1,13 +1,13 @@
 import {
-  createAccountSchema,
+  createCustomerSchema,
   listAccountsQuerySchema,
   updateAccountSchema,
 } from "./account.dto.js";
 
-describe("createAccountSchema", () => {
+describe("createCustomerSchema", () => {
   it("trims and normalises the fields", () => {
     expect(
-      createAccountSchema.parse({
+      createCustomerSchema.parse({
         name: " Ada ",
         email: " Ada@Example.COM ",
         currency: "usd",
@@ -25,7 +25,7 @@ describe("createAccountSchema", () => {
 
   it("needs only name, email and currency", () => {
     expect(
-      createAccountSchema.safeParse({ name: "Ada", email: "a@b.co", currency: "EUR" }).success
+      createCustomerSchema.safeParse({ name: "Ada", email: "a@b.co", currency: "EUR" }).success
     ).toBe(true);
   });
 
@@ -38,7 +38,7 @@ describe("createAccountSchema", () => {
     { name: "Ada", email: "a@b.co", currency: "USD", time_zone: "Mars/Base" },
     { name: "Ada", email: "a@b.co", currency: "USD", extra: "x" },
   ])("rejects %j", (body) => {
-    expect(createAccountSchema.safeParse(body).success).toBe(false);
+    expect(createCustomerSchema.safeParse(body).success).toBe(false);
   });
 });
 

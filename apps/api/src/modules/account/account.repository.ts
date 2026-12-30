@@ -10,6 +10,7 @@ export interface AccountFilter {
   tenantId: string;
   limit: number;
   cursor?: string;
+  email?: string;
 }
 
 /** Every query is scoped by `tenant_id`, so one tenant can never reach another's accounts. */
@@ -65,7 +66,7 @@ export class AccountRepository {
   }
 
   /** Ordered by id: UUIDv7 ids sort by creation time, so this is a stable oldest-first order. */
-  list({ tenantId, limit, cursor }: AccountFilter): Promise<Account[]> {
+  list({ tenantId, limit, cursor, email }: AccountFilter): Promise<Account[]> {
     let query = this.databaseService.kysely
       .selectFrom("account")
       .selectAll()
@@ -73,6 +74,7 @@ export class AccountRepository {
       .orderBy("id")
       .limit(limit);
     if (cursor) query = query.where("id", ">", cursor);
+    if (email) query = query.where("email", "=", email);
     return query.execute();
   }
 }

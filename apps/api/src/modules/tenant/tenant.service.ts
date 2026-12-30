@@ -115,6 +115,11 @@ export class TenantService {
     return this.tenantRepository.findFlexpriceKey(id);
   }
 
+  /** The tenant a plain live key belongs to, or undefined when no tenant has it. */
+  findIdByApiKey(apiKey: string): Promise<string | undefined> {
+    return this.tenantRepository.findIdByApiKeyHash(hashApiKey(apiKey));
+  }
+
   async findOne(id: string): Promise<TenantResponse> {
     const tenant = await this.tenantRepository.findById(id);
     if (!tenant) throw new NotFoundException("Tenant not found");

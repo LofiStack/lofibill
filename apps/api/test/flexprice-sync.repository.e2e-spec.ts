@@ -423,6 +423,35 @@ describe("flexprice_sync repository (e2e, needs `pnpm api docker:up` and a migra
     });
   });
 
+  it("retryFailedWith requeues only this tenant's failed rows with exactly that error", async () => {
+    const tenantId = await createTenant();
+    const otherTenantId = await createTenant();
+    const error = `parent plan ${randomUUID()} failed`;
+    const fail = async (tenant: string, message: string) => {
+      const row = await repository.markDirty(tenant, "subscription", randomUUID());
+      await repository.failPermanently(row.id, 1, message);
+      return row.entity_id;
+    };
+    const child = await fail(tenantId, error);
+    const untouched = [
+      await fail(tenantId, `parent plan ${randomUUID()} failed`),
+      await fail(tenantId, `${error}: more`),
+      await fail(otherTenantId, error),
+    ];
+
+    expect(await repository.retryFailedWith(tenantId, error)).toBe(1);
+    const requeued = await repository.findByEntity("subscription", child);
+    expect(requeued).toMatchObject({ status: "pending", attempts: 0, last_error: null });
+    expect(requeued?.next_attempt_at.getTime()).toBeLessThanOrEqual(Date.now());
+    for (const entityId of untouched) {
+      expect(await repository.findByEntity("subscription", entityId)).toMatchObject({
+        status: "failed",
+      });
+    }
+    // Staff retrying a parent still matches this wording.
+    expect(await repository.retryParentFailedChildren(tenantId)).toBe(2);
+  });
+
   it("backfillTenant is idempotent and scoped to one tenant", async () => {
     const tenantId = await createTenant();
     const otherTenantId = await createTenant();

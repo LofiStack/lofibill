@@ -10,6 +10,9 @@ import * as addTenantSandboxApiKeyHash from "./2026-12-08T000000_add-tenant-sand
 import * as addTenantFlexpriceApiKey from "./2026-12-18T000000_add-tenant-flexprice-api-key.js";
 import * as createFlexpriceSyncTable from "./2026-12-18T000001_create-flexprice-sync-table.js";
 import * as allowTenantSyncEntity from "./2026-12-19T000000_allow-tenant-sync-entity.js";
+import * as addAccountTenantIdIdKey from "./2026-12-24T000000_add-account-tenant-id-id-key.js";
+import * as createSubscriptionTables from "./2026-12-24T000001_create-subscription-tables.js";
+import * as allowSubscriptionSyncEntity from "./2026-12-24T000002_allow-subscription-sync-entity.js";
 
 /**
  * Registered statically (instead of scanning a folder) so migrations are type-checked, bundled by
@@ -29,6 +32,9 @@ export const migrationProvider: MigrationProvider = {
       "2026-12-18T000000_add-tenant-flexprice-api-key": addTenantFlexpriceApiKey,
       "2026-12-18T000001_create-flexprice-sync-table": createFlexpriceSyncTable,
       "2026-12-19T000000_allow-tenant-sync-entity": allowTenantSyncEntity,
+      "2026-12-24T000000_add-account-tenant-id-id-key": addAccountTenantIdIdKey,
+      "2026-12-24T000001_create-subscription-tables": createSubscriptionTables,
+      "2026-12-24T000002_allow-subscription-sync-entity": allowSubscriptionSyncEntity,
     };
   },
 };
